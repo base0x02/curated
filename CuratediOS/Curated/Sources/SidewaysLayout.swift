@@ -6,6 +6,8 @@ extension EnvironmentValues {
     @Entry var sideways = false
     /// The sideways long-video player's full screen button.
     @Entry var enterLongFullscreen: ViewAction? = nil
+    /// Leaves the long-video player (and full screen) for the gallery of the playing video's creator or playlist.
+    @Entry var showCreatorVideos: ViewAction? = nil
     /// How far the sideways player's buttons stand from the right edge of the screen.
     @Entry var sideColumnInset: CGFloat = 14
 }

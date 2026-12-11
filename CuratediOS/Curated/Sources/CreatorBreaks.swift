@@ -63,7 +63,7 @@ struct CreatorBreaksView: View {
             .searchable(text: $search, prompt: "Creators")
             .navigationTitle("See Less / Snooze")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
             .overlay {
                 if app.breakableCreators.isEmpty {
                     ContentUnavailableView("No Creators Yet", systemImage: "person.2", description: Text("Sync with your Mac to see its creators here."))

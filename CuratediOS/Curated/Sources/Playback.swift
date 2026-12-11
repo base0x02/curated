@@ -45,8 +45,6 @@ final class Playback: NSObject {
     private(set) var videoAspect: CGFloat?
     /// A long video ended with autoplay off, and there's another to play: the player waits on the Up Next card.
     private(set) var awaitingNext = false
-    /// A long video is full screen in the stock player (which turns an upright iPhone sideways itself).
-    var isStockFullscreen = false
     /// The lock screen's picture for the current video, once it's loaded.
     @ObservationIgnored private var artwork: (id: String, image: MPMediaItemArtwork?)?
     @ObservationIgnored private var lastSavedPosition: Double = 0
@@ -732,7 +730,7 @@ final class Playback: NSObject {
     /// Leaving the app pauses, except in picture in picture, which starts as the app leaves the screen, and when the
     /// screen locks: then the sound plays on, as on Android.
     func didEnterBackground() {
-        guard !isPipActive else { return }
+        guard !isPipActive, pipController?.isPictureInPictureActive != true else { return }
         guard let lockedAt, Date().timeIntervalSince(lockedAt) < 3 else {
             pause()
             return
@@ -821,9 +819,39 @@ final class Playback: NSObject {
             if self.hasPrevious { self.previous() } else { self.restart() }
             return .success
         }
+        // Long videos: the lock screen and Control Center skip 10 seconds back and ahead instead (updateRemoteCommands).
+        center.skipBackwardCommand.preferredIntervals = [10]
+        center.skipForwardCommand.preferredIntervals = [10]
+        center.skipBackwardCommand.addTarget { [weak self] event in
+            guard let self else { return .success }
+            let seconds = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
+            self.seek(to: max(0, self.position - seconds))
+            return .success
+        }
+        center.skipForwardCommand.addTarget { [weak self] event in
+            guard let self else { return .success }
+            let seconds = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
+            let length = self.current?.duration ?? 0
+            self.seek(to: length > 0 ? min(length, self.position + seconds) : self.position + seconds)
+            return .success
+        }
+        updateRemoteCommands()
+    }
+
+    /// Skips for a long video, next and previous video for short ones. Each part of the system shows only the
+    /// enabled pair, so they're switched as the video changes.
+    private func updateRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        let long = current?.isLong == true
+        guard center.skipForwardCommand.isEnabled != long || center.nextTrackCommand.isEnabled == long else { return }
+        center.skipBackwardCommand.isEnabled = long
+        center.skipForwardCommand.isEnabled = long
+        center.nextTrackCommand.isEnabled = !long
+        center.previousTrackCommand.isEnabled = !long
     }
 
     private func updateNowPlayingInfo() {
+        updateRemoteCommands()
         guard let video = current else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
@@ -884,8 +912,14 @@ final class Playback: NSObject {
 }
 
 extension Playback: AVPictureInPictureControllerDelegate {
+    // At once, not in a later task: leaving the app starts PiP just before didEnterBackground, which pauses (and so
+    // ends PiP) unless it already knows.
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        Task { @MainActor in self.isPipActive = true }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { self.isPipActive = true }
+        } else {
+            Task { @MainActor in self.isPipActive = true }
+        }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {

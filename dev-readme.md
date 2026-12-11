@@ -6,9 +6,9 @@ Three separate git repos live under `~/codes/curated`:
 |---|---|---|
 | Mac | `Curated/` | SwiftPM, no Xcode project |
 | Android | `CuratedAndroid/` | Kotlin / Compose / Media3, package `local.curated.phone` |
-| iOS | `CuratediOS/` | SwiftUI + XcodeGen, simulator only for now |
+| iOS | `CuratediOS/` | SwiftUI + XcodeGen; iPhone, iPad and iPhone Duo |
 
-The Mac, Android and iOS version numbers move together (currently **1.6 / build 7**).
+The version (X.Y) moves together on all three apps (currently **2.4**); each app has its own build number, raised on every build (Mac 36, iOS 51, Android 34 as of 2026-11-29).
 
 ## Commit
 
@@ -24,29 +24,31 @@ Every commit also appends an entry to that repo's `CHANGELOG.md` (oldest first, 
 
 ### Release "as X.Y"
 
-1. Bump the version in both apps:
+1. Bump the version in all three apps:
    - Mac: `VERSION` and `BUILD_NUMBER` at the top of `Curated/build.sh`
    - Android: `versionName` and `versionCode` in `CuratedAndroid/app/build.gradle.kts`
+   - iOS: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `CuratediOS/project.yml`, then `xcodegen generate`
 2. Commit and tag each repo:
 
 ```sh
 cd ~/codes/curated/Curated        && git commit -am "Curated X.Y"             && git tag vX.Y
 cd ~/codes/curated/CuratedAndroid && git commit -am "Curated for Android X.Y" && git tag vX.Y
+cd ~/codes/curated/CuratediOS     && git commit -am "Curated for iOS X.Y"     && git tag vX.Y
 ```
 
 ## Install the Mac app
 
-Quit Curated first (the install replaces `~/Applications/Curated.app`):
+Quit Curated first (the install replaces `/Applications/Curated.app`):
 
 ```sh
 pgrep -x Curated && echo "Curated is running, quit it first"
 cd ~/codes/curated/Curated && ./build.sh --install
-open ~/Applications/Curated.app
+open /Applications/Curated.app
 ```
 
 `./build.sh` without `--install` only builds `./Curated.app`. The Liquid Glass icon needs Xcode's `actool`, which the script finds automatically.
 
-## Install on the Android phone (over USB)
+## Install on an Android phone (over USB)
 
 ```sh
 cd ~/codes/curated/CuratedAndroid
@@ -54,21 +56,30 @@ cd ~/codes/curated/CuratedAndroid
 ./install.sh --debug  # quicker unoptimized build
 ```
 
-- Keep USB debugging on and the phone unlocked. Only one device should be connected: if the emulator is running too, stop it or use `adb -s <serial> ...`.
+- Keep USB debugging on and the phone unlocked. Only one device should be connected: if the emulator or the other phone is plugged in too, pick one with `adb -s <serial> ...` (`adb devices -l` lists them).
 - Your synced videos and watch history stay on the phone across installs.
 - Just build without installing: `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ./gradlew assembleDebug`
 - USB sync: the Mac app runs `adb reverse tcp:8765 tcp:8765` itself every few seconds while sync is on (toggle "USB Sync" in the Phone Sync popover; on at every launch), so it recovers on its own after the cable is reconnected.
 
-## iOS (simulator)
+## iOS (iPhone, iPad, simulator)
 
 ```sh
 cd ~/codes/curated/CuratediOS
 xcodegen generate
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Curated.xcodeproj -scheme Curated \
-  -destination 'platform=iOS Simulator,name=<simulator name>' build
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+# Simulator: use the "(Curated test)" simulators; the plain ones are paired with this Mac and would sync with it
+xcodebuild -project Curated.xcodeproj -scheme Curated -destination 'platform=iOS Simulator,name=iPhone Duo (Curated test)' build
 ```
 
-No simulators are installed yet: add an iOS runtime through Xcode → Settings → Components (`xcodebuild -downloadPlatform` hangs), then list device names with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun simctl list devices available`.
+Install on the iPhone, iPad or iPhone Duo (paired with this Mac, Developer Mode on, unlocked):
+
+```sh
+cd ~/codes/curated/CuratediOS
+./install.sh            # the iPhone; also: ipad, duo, all, or part of a device's name; --list to see them
+./install.sh --open     # and open Curated afterwards
+```
+
+It builds Release, raises the build number by one (`--same-build` keeps it), and prints the version it installed. Add simulator runtimes through Xcode → Settings → Components (`xcodebuild -downloadPlatform` hangs).
 
 ## Testing without touching real data
 

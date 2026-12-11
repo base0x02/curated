@@ -53,6 +53,21 @@ struct CuratedApp: App {
                 router.olderVideos = OlderVideosTarget(id: key, name: "@\(creatorHandle(key))")
             }
         }
+        // -curatedLong -curatedPlayLong: open the first long creator's first video, paused, in the player (and with -curatedFullscreen, full screen).
+        if ProcessInfo.processInfo.arguments.contains("-curatedPlayLong") {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                guard let library = app.longLibraries(in: nil).first(where: { !$0.videos.isEmpty }) else { return }
+                let mode = PlaybackMode.longCreator(library.id)
+                playback.start(app.longVideos(library), at: 0, mode: mode)
+                playback.pause()
+                router.open(.player(mode))
+                if ProcessInfo.processInfo.arguments.contains("-curatedFullscreen") {
+                    try? await Task.sleep(for: .seconds(1))
+                    router.testFullscreen = true
+                }
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains("-curatedAddCreator") {
             Task {
                 try? await Task.sleep(for: .seconds(1))
@@ -142,6 +157,8 @@ final class Router {
     var olderVideos: OlderVideosTarget?
     /// The add-creator form, from Home's + (AddCreatorView).
     var addingCreator = false
+    /// A long video's YouTube link being shared (YouTubeLinkSheet, from a Share menu's YouTube Link).
+    var sharingLink: YouTubeLinkShare?
     /// A suggested creator being added to the Mac's creators (FollowSuggestedSheet).
     var followingSuggested: String?
 
@@ -155,6 +172,13 @@ final class Router {
     var sideLatest: SideLatest?
     /// The player's queue sheet is up. Here so the sideways tray's Queue button can open it too.
     var queueShown = false
+    /// The wide layout's long creator or Latest should show its gallery rather than the player (full screen's
+    /// Creator's Videos button); the detail clears it once it has.
+    var galleryWanted = false
+    #if DEBUG
+    /// -curatedFullscreen: RootView goes full screen.
+    var testFullscreen = false
+    #endif
 
     func open(_ route: Route) {
         if sideways, case .player(let mode) = route {
@@ -172,6 +196,12 @@ final class Router {
 /// The iPhone layout everywhere except a full-width iPad in landscape or an unfolded iPhone Duo, which get the Mac's
 /// layout (WideLayout). Rotating, folding and unfolding carry over what's open and keep the video playing.
 struct RootView: View {
+    /// The device folds (iPhone Duo): the system reports a fold region, even while the phone is open flat.
+    static func folds(_ geo: GeometryProxy) -> Bool {
+        guard #available(iOS 27.1, *) else { return false }
+        return !geo.reservedRegions(kind: .division, options: .includeInactive).isEmpty
+    }
+
     @Environment(AppState.self) private var app
     @Environment(Playback.self) private var playback
     @Environment(Router.self) private var router
@@ -199,36 +229,48 @@ struct RootView: View {
             let landscapeAllowed = app.allowsLandscape(app.form, unfolded: unfolded)
             let longLoaded = playback.current?.isLong == true
             let turnedLong = landscape && !landscapeAllowed && app.form == .long && longLoaded
-                && !playback.isStockFullscreen && !turnedLongDismissed
+                && !turnedLongDismissed
             let landscapeLayout = landscape && landscapeAllowed
             // Long videos on iPhone Duo's unfolded display in portrait use the phone's screens instead: Home, then a
             // creator's gallery, then the player, each with Back, and the queue sliding up from the bottom.
-            // An iPhone on its side (a compact height): the screens on the left, the player beside them. Not while the
-            // stock player is full screen from upright, which turns the phone itself.
-            let sideways = phone && landscapeLayout && verticalSizeClass == .compact && !playback.isStockFullscreen
+            // An iPhone on its side (a compact height): the screens on the left, the player beside them.
+            // Not iPhone Duo's outer display, whose toolbar goes down the side: there the phone's own screens turn sideways
+            // too, and its player has landscape layouts of its own (PlayerScreen.duoLandscape).
+            let sideways = phone && landscapeLayout && verticalSizeClass == .compact && !app.foldable
             let wide = !sideways && sizeClass == .regular && (phone ? landscapeLayout || app.form == .short : landscapeLayout)
             Group {
                 if (turnedFullscreen || turnedLong) && longLoaded {
                     LongFullscreen { leaveFullscreen() }
+                        .environment(\.showCreatorVideos, creatorVideosAction(fromFullscreen: true))
                 } else if sideways {
                     SidewaysLayout()
                         .environment(\.sideways, true)
                         .environment(\.enterLongFullscreen, ViewAction { setTurnedFullscreen(true) })
+                        .environment(\.showCreatorVideos, creatorVideosAction(fromFullscreen: false))
                 } else if wide {
                     WideLayout(selection: $selection)
-                        // The Duo's landscape sidebar is wider than an iPad's: it's the only column beside the player.
-                        .environment(\.wideColumnWidth, phone && landscapeLayout ? min(380, geo.size.width * 0.45)
+                        // iPhone Duo held sideways (whatever the turning setting, since short videos get this layout
+                        // either way). Its system split view sets the sidebar to about 320pt itself whatever's asked
+                        // (WatchTile stacks its icon over its text to fit); this is for the layout without one.
+                        .environment(\.wideColumnWidth, phone && landscape ? min(400, geo.size.width * 0.42)
                                                                                 : min(340, geo.size.width * 0.34))
+                        // Beside that sidebar there's about 550pt: smaller thumbnails, so three fit across.
+                        .environment(\.galleryColumnMinimum, phone && landscape ? 150 : 280)
                         // An unfolded iPhone Duo has about 670pt across in portrait: its sidebar slides out over the
                         // player. In landscape the sidebar stays and the queue slides up from the bottom instead.
                         .environment(\.wideSidebarFloats, phone && !landscapeLayout)
                         .environment(\.wideQueueAsSheet, phone && landscapeLayout)
-                        // Landscape also moves the player's buttons into the toolbar down the side, per the HIG.
+                        // Landscape: the status bar is down the side, and short videos' buttons go in the toolbar there.
                         .environment(\.wideSideToolbar, phone && landscapeLayout)
                         .environment(\.floatingSidebarWidth, min(420, geo.size.width * 0.66))
+                        .environment(\.enterLongFullscreen, ViewAction { setTurnedFullscreen(true) })
+                        .environment(\.showCreatorVideos, creatorVideosAction(fromFullscreen: false))
                 } else {
                     stack
-                        .environment(\.enterLongFullscreen, phone && sizeClass != .regular ? ViewAction { setTurnedFullscreen(true) } : nil)
+                        // Our own long-video player everywhere, iPhone Duo's two displays included, so it works the
+                        // same whichever one it's on.
+                        .environment(\.enterLongFullscreen, ViewAction { setTurnedFullscreen(true) })
+                        .environment(\.showCreatorVideos, creatorVideosAction(fromFullscreen: false))
                 }
             }
             .onChange(of: sideways, initial: true) { wasSideways, isSideways in
@@ -258,7 +300,13 @@ struct RootView: View {
             if UIDevice.current.orientation == .portrait { OrientationLock.releasePortrait(in: windowScene) }
         }
         // iPhone Duo: a hinge, so the turning settings are per display and allowed by default.
-        .background { FoldableReader { if !app.foldable { app.foldable = true } } }
+        .background {
+            GeometryReader { geo in
+                Color.clear.onChange(of: Self.folds(geo), initial: true) { _, folds in
+                    if folds && !app.foldable { app.foldable = true }
+                }
+            }
+        }
         // Full screen (held sideways until its exit button, however the phone turns) ends if the long video does (stopped, or a short one started).
         // Upright, long videos open on Latest (Home is one Back away); short videos go back to Home. Sideways, Latest
         // takes the right pane instead. The wide layout picks its own (WideLayout).
@@ -274,6 +322,9 @@ struct RootView: View {
             }
         }
         .onChange(of: playback.current?.isLong == true) { _, isLong in if !isLong { setTurnedFullscreen(false) } }
+        #if DEBUG
+        .onChange(of: router.testFullscreen) { _, on in if on { setTurnedFullscreen(true) } }
+        #endif
         .overlay { mixPicker }
         .fullScreenCover(isPresented: Bindable(router).settingsShown) { SettingsView() }
         // Settings shows its own while it's up.
@@ -281,6 +332,7 @@ struct RootView: View {
         // On its own view: two presentations on one view get in each other's way.
         .background { Color.clear.sheet(item: Bindable(router).olderVideos) { OlderVideosView(target: $0) } }
         .background { Color.clear.sheet(isPresented: Bindable(router).addingCreator) { AddCreatorView() } }
+        .background { Color.clear.sheet(item: Bindable(router).sharingLink) { YouTubeLinkSheet(share: $0) } }
         .background {
             Color.clear.sheet(item: Binding(get: { router.followingSuggested.map(SuggestedKey.init) },
                                             set: { router.followingSuggested = $0?.id })) { FollowSuggestedSheet(creatorKey: $0.id) }
@@ -394,6 +446,34 @@ struct RootView: View {
             turnedLongDismissed = true
         }
         OrientationLock.holdPortrait(in: windowScene)
+    }
+
+    /// The long creator or playlist whose gallery the playing video belongs to: the one playing, or the video's creator.
+    private var creatorGallery: String? {
+        guard let video = playback.current, video.isLong else { return nil }
+        if case .longCreator(let username)? = playback.mode { return username }
+        return app.library(video.creator, form: .long) != nil ? video.creator : nil
+    }
+
+    /// Full screen's Creator's Videos button: out of full screen (and the player) to that gallery, paused.
+    private func creatorVideosAction(fromFullscreen: Bool) -> ViewAction? {
+        guard let username = creatorGallery else { return nil }
+        return ViewAction(key: [username, fromFullscreen] as [AnyHashable]) {
+            playback.pause()
+            if fromFullscreen { leaveFullscreen() }
+            showCreatorVideos(username)
+        }
+    }
+
+    private func showCreatorVideos(_ username: String) {
+        if isWide {
+            router.galleryWanted = true
+            selection = .longCreator(username)
+            return
+        }
+        // The phone's screens (or the left pane sideways): the player comes off the path, and the gallery goes on.
+        while case .player? = router.path.last { router.path.removeLast() }
+        if router.path.last != .gallery(username) { router.path.append(.gallery(username)) }
     }
 
     /// Selects what's playing, or what the iPhone layout had open, or Automix.

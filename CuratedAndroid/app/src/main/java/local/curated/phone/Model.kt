@@ -37,7 +37,9 @@ data class Creator(
     val vine: Boolean = false,
     /** A creator from the Mac's suggested feeds ("suggested-tiktok@…", "suggested-youtube@…"), not followed yet. API 11. */
     val suggested: Boolean = false,
-    /** A channel with long videos on, whose older videos can be asked for. False from Macs before API 10. */
+    /** API 12: See Less is on (about one most-viewed video per day window), and when a snooze ends (only while snoozed). */
+    val seeLess: Boolean = false,
+    val snoozedUntil: Instant? = null,
 ) {
     val isSuggested: Boolean get() = suggested || isSuggestedKey(username)
     val isYouTube: Boolean get() = isYouTubeKey(username)
@@ -103,13 +105,13 @@ data class Video(
     val displayTitle: String get() = title.ifEmpty { caption.ifEmpty { "Untitled" } }
 }
 
+/** Who `OlderVideosScreen` is for. */
+data class OlderVideosTarget(val id: String, val name: String)
+
 /**
  * A creator's videos of one form that are fully downloaded on this phone: newest first, or a playlist's own order.
  * A YouTube creator with both forms has a short and a long library.
  */
-/** Who `OlderVideosScreen` is for. */
-data class OlderVideosTarget(val id: String, val name: String)
-
 data class CreatorLibrary(val creator: Creator, val videos: List<Video>, val form: VideoForm = VideoForm.SHORT) {
     val id: String get() = creator.username
 }
@@ -125,6 +127,8 @@ data class Manifest(
     val vineCategories: Set<String> = emptySet(),
     /** When the Mac last finished a download. Null from Macs before API 6, and until its first download. */
     val lastDownloadAt: Instant? = null,
+    /** How long Snooze lasts on the Mac. Null from Macs before API 12 (See Less and Snooze). */
+    val snoozeDays: Int? = null,
 ) {
     companion object {
         fun parse(text: String): Manifest {
@@ -146,6 +150,8 @@ data class Manifest(
                         order = it.optJSONArray("order")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(),
                         vine = it.optBoolean("vine"),
                         suggested = it.optBoolean("suggested"),
+                        seeLess = it.optBoolean("seeLess"),
+                        snoozedUntil = it.instantOrNull("snoozedUntil"),
                     )
                 },
                 videos = json.optJSONArray("videos").objects().map {
@@ -167,6 +173,7 @@ data class Manifest(
                 },
                 vineCategories = json.optJSONArray("vineCategories")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty().toSet(),
                 lastDownloadAt = runCatching { Instant.parse(json.getString("lastDownloadAt")) }.getOrNull(),
+                snoozeDays = if (json.has("snoozeDays")) json.optInt("snoozeDays", 30) else null,
             )
         }
     }
@@ -176,7 +183,10 @@ data class Manifest(
  * Whether a video has been started, and when that last changed. Shared with the Mac, which keeps
  * the newest change for each video.
  */
-data class PlayedMark(val played: Boolean, val at: Instant) {
+data class PlayedMark(val played: Boolean, override val at: Instant) : SyncedMark {
+    /** Watched wins a tie, so nothing comes back as new. */
+    override val tieBreak: Double get() = if (played) 1.0 else 0.0
+
     companion object {
         /** The Mac reads whole-second ISO 8601 dates only. */
         fun now(played: Boolean) = PlayedMark(played, Instant.now().truncatedTo(ChronoUnit.SECONDS))
@@ -277,13 +287,9 @@ data class NowPlayingMark(val id: String?, val at: Instant) {
     }
 }
 
-data class PositionMark(val seconds: Double?, val at: Instant) {
-    /** Newest wins. Within the same second, a cleared one and then the furthest, so every device settles on the same mark. */
-    fun supersedes(other: PositionMark?): Boolean {
-        if (other == null) return true
-        if (at != other.at) return at > other.at
-        return (seconds ?: Double.POSITIVE_INFINITY) > (other.seconds ?: Double.POSITIVE_INFINITY)
-    }
+data class PositionMark(val seconds: Double?, override val at: Instant) : SyncedMark {
+    /** Within the same second, a cleared one and then the furthest. */
+    override val tieBreak: Double get() = seconds ?: Double.POSITIVE_INFINITY
 
     companion object {
         fun now(seconds: Double?) = PositionMark(seconds, Instant.now().truncatedTo(ChronoUnit.SECONDS))
@@ -311,7 +317,10 @@ data class PositionMark(val seconds: Double?, val at: Instant) {
  * Whether a video is saved to Watch Later (or bookmarked), and when that last changed. Merged with the Mac like
  * PlayedMark.
  */
-data class WatchLaterMark(val saved: Boolean, val at: Instant) {
+data class WatchLaterMark(val saved: Boolean, override val at: Instant) : SyncedMark {
+    /** Saved wins a tie, so nothing is lost. */
+    override val tieBreak: Double get() = if (saved) 1.0 else 0.0
+
     companion object {
         fun now(saved: Boolean) = WatchLaterMark(saved, Instant.now().truncatedTo(ChronoUnit.SECONDS))
 
@@ -412,6 +421,73 @@ fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
 private fun JSONObject.stringOrNull(key: String): String? = if (has(key) && !isNull(key)) getString(key) else null
+
+private fun JSONObject.instantOrNull(key: String): Instant? = stringOrNull(key)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
+/**
+ * A synced mark: a state and when it last changed. The newest change wins; within the same second the larger
+ * `tieBreak`, the same rule as the Mac's, so every device settles on the same answer. Never delete a mark to clear it:
+ * store the cleared state with a new date.
+ */
+interface SyncedMark {
+    val at: Instant
+    val tieBreak: Double
+
+    fun supersedes(other: SyncedMark?): Boolean {
+        if (other == null) return true
+        if (at != other.at) return at > other.at
+        return tieBreak > other.tieBreak
+    }
+}
+
+object SyncedMarks {
+    private val keepGoneFor: java.time.Duration = java.time.Duration.ofDays(180)
+
+    /** `local` with each of `incoming`'s marks that supersedes the local one. */
+    fun <M : SyncedMark> merge(local: Map<String, M>, incoming: Map<String, M>): Map<String, M> {
+        val merged = local.toMutableMap()
+        for ((id, mark) in incoming) if (mark.supersedes(merged[id])) merged[id] = mark
+        return merged
+    }
+
+    /**
+     * `marks` without the ones for videos the Mac no longer lists (not in `present`) that changed over 180 days ago, so
+     * the files stop growing forever. The Mac forgets them too.
+     */
+    fun <M : SyncedMark> pruned(marks: Map<String, M>, present: Set<String>?): Map<String, M> {
+        if (present == null) return marks
+        val cutoff = Instant.now().minus(keepGoneFor)
+        return marks.filter { (id, mark) -> id in present || mark.at > cutoff }
+    }
+}
+
+/** See Less or Snooze picked on this phone for a creator, sent to the Mac at the next sync. Null leaves that one as it is. */
+data class PendingRule(val creator: String, val seeLess: Boolean? = null, val snoozed: Boolean? = null, val at: Instant = Instant.now()) {
+    fun toJson(): JSONObject = JSONObject().put("creator", creator).put("at", at.truncatedTo(ChronoUnit.SECONDS).toString()).apply {
+        seeLess?.let { put("seeLess", it) }
+        snoozed?.let { put("snoozed", it) }
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject) = PendingRule(
+            json.getString("creator"),
+            if (json.has("seeLess")) json.optBoolean("seeLess") else null,
+            if (json.has("snoozed")) json.optBoolean("snoozed") else null,
+            json.instantOrNull("at") ?: Instant.EPOCH,
+        )
+    }
+}
+
+/** A creator's See Less and Snooze, as the Mac last said with anything waiting to be sent on top. */
+data class CreatorBreakState(
+    val seeLess: Boolean = false,
+    val snoozedUntil: Instant? = null,
+    /** Snoozed here, not yet sent: the Mac sets the date. */
+    val snoozePending: Boolean = false,
+    val waiting: Boolean = false,
+) {
+    val snoozed: Boolean get() = snoozePending || (snoozedUntil?.isAfter(Instant.now()) == true)
+}
 
 /** Adding a suggested creator to the Mac's creators, waiting for the next sync when the Mac couldn't be reached. */
 data class PendingFollow(val creator: String, val category: String?, val at: Instant) {

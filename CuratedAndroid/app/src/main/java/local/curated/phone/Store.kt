@@ -17,7 +17,6 @@ class Store(context: Context) {
     private val pairingFile = File(root, "pairing.json")
     private val watchLaterFile = File(root, "watchlater.json")
     private val bookmarksFile = File(root, "bookmarks.json")
-    /** Where each long video was left off, in seconds. Kept on the phone only. */
     /** Before positions synced: `{videoID: seconds}`. Only read, to carry them over into `positionMarksFile`. */
     private val positionsFile = File(root, "positions.json")
     private val positionMarksFile = File(root, "positionmarks.json")
@@ -37,6 +36,21 @@ class Store(context: Context) {
         if (follows.isEmpty()) pendingFollowsFile.delete()
         else writeAtomically(pendingFollowsFile, org.json.JSONArray(follows.map { it.toJson() }).toString())
     }
+    /** See Less and Snooze waiting for the next sync (`PendingRule`). */
+    private val pendingRulesFile = File(root, "pendingrules.json")
+
+    @Synchronized
+    fun loadPendingRules(): List<PendingRule> = runCatching {
+        val array = org.json.JSONArray(pendingRulesFile.readText())
+        (0 until array.length()).map { PendingRule.fromJson(array.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun savePendingRules(rules: List<PendingRule>) {
+        if (rules.isEmpty()) pendingRulesFile.delete()
+        else writeAtomically(pendingRulesFile, org.json.JSONArray(rules.map { it.toJson() }).toString())
+    }
+
     /** Creators added from Add Creator while the Mac was out of reach (`PendingCreator`). */
     private val pendingCreatorsFile = File(root, "pendingcreators.json")
     /** The last add-creator form the Mac sent, so creators can be added while it's out of reach. */
@@ -96,10 +110,9 @@ class Store(context: Context) {
         avatarsDir.listFiles().orEmpty().forEach { it.delete() }
         postersDir.listFiles().orEmpty().forEach { it.delete() }
         manifestFile.delete()
-        positionsFile.delete()
-        positionMarksFile.delete()
-        nowPlayingFile.delete()
-        playbackRulesFile.delete()
+        // After any save still waiting to be written.
+        val files = listOf(positionsFile, positionMarksFile, nowPlayingFile, playbackRulesFile)
+        writer.execute { files.forEach { it.delete() } }
     }
 
     fun bytesUsed(): Long = library.walkTopDown().filter { it.isFile }.sumOf { it.length() }
@@ -108,22 +121,19 @@ class Store(context: Context) {
     fun loadPlayed(): Map<String, PlayedMark> =
         runCatching { PlayedMark.fromJson(JSONObject(playedFile.readText())) }.getOrDefault(emptyMap())
 
-    @Synchronized
-    fun savePlayed(marks: Map<String, PlayedMark>) = writeAtomically(playedFile, PlayedMark.toJson(marks).toString())
+    fun savePlayed(marks: Map<String, PlayedMark>) = writeLater(playedFile) { PlayedMark.toJson(marks).toString() }
 
     @Synchronized
     fun loadWatchLater(): Map<String, WatchLaterMark> =
         runCatching { WatchLaterMark.fromJson(JSONObject(watchLaterFile.readText())) }.getOrDefault(emptyMap())
 
-    @Synchronized
-    fun saveWatchLater(marks: Map<String, WatchLaterMark>) = writeAtomically(watchLaterFile, WatchLaterMark.toJson(marks).toString())
+    fun saveWatchLater(marks: Map<String, WatchLaterMark>) = writeLater(watchLaterFile) { WatchLaterMark.toJson(marks).toString() }
 
     @Synchronized
     fun loadBookmarks(): Map<String, WatchLaterMark> =
         runCatching { WatchLaterMark.fromJson(JSONObject(bookmarksFile.readText())) }.getOrDefault(emptyMap())
 
-    @Synchronized
-    fun saveBookmarks(marks: Map<String, WatchLaterMark>) = writeAtomically(bookmarksFile, WatchLaterMark.toJson(marks).toString())
+    fun saveBookmarks(marks: Map<String, WatchLaterMark>) = writeLater(bookmarksFile) { WatchLaterMark.toJson(marks).toString() }
 
     @Synchronized
     fun loadPositions(): Map<String, PositionMark> = runCatching {
@@ -136,21 +146,17 @@ class Store(context: Context) {
         }.getOrDefault(emptyMap())
     }
 
-    @Synchronized
-    fun savePositions(marks: Map<String, PositionMark>) =
-        writeAtomically(positionMarksFile, PositionMark.toJson(marks).toString())
+    fun savePositions(marks: Map<String, PositionMark>) = writeLater(positionMarksFile) { PositionMark.toJson(marks).toString() }
 
     fun loadNowPlaying(): NowPlayingMark =
         runCatching { NowPlayingMark.fromJson(JSONObject(nowPlayingFile.readText())) }.getOrNull() ?: NowPlayingMark.NONE
 
-    @Synchronized
-    fun saveNowPlaying(mark: NowPlayingMark) = writeAtomically(nowPlayingFile, mark.toJson().toString())
+    fun saveNowPlaying(mark: NowPlayingMark) = writeLater(nowPlayingFile) { mark.toJson().toString() }
 
     fun loadPlaybackRules(): PlaybackRules =
         runCatching { PlaybackRules.fromJson(JSONObject(playbackRulesFile.readText())) }.getOrNull() ?: PlaybackRules()
 
-    @Synchronized
-    fun savePlaybackRules(rules: PlaybackRules) = writeAtomically(playbackRulesFile, rules.toJson().toString())
+    fun savePlaybackRules(rules: PlaybackRules) = writeLater(playbackRulesFile) { rules.toJson().toString() }
 
     fun loadPairing(): Pairing? = runCatching { Pairing.fromJson(JSONObject(pairingFile.readText())) }.getOrNull()
 
@@ -158,10 +164,25 @@ class Store(context: Context) {
         if (pairing == null) pairingFile.delete() else writeAtomically(pairingFile, pairing.toJson().toString())
     }
 
+    /**
+     * Marks and the other small files are saved off the main thread, in order, so marking a video watched never waits on
+     * the disk. The maps passed in are never changed afterwards (the state holds a new map for each change).
+     */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun writeLater(file: File, text: () -> String) {
+        writer.execute { writeAtomically(file, text()) }
+    }
+
+    @Synchronized
     private fun writeAtomically(file: File, text: String) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        tmp.writeText(text)
-        tmp.renameTo(file)
+        try {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(file)) android.util.Log.w("Curated", "Couldn't replace ${file.name}")
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("Curated", "Couldn't save ${file.name}: ${e.message}")
+        }
     }
 }

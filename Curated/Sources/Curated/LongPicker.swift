@@ -97,7 +97,7 @@ struct LongPick {
 
 /// The picker's sheet: the grid while picking, then the picked videos' progress, which can be minimized.
 struct LongPickerView: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
 
     private let columns = [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 16)]
 
@@ -291,14 +291,14 @@ struct LongPickerView: View {
 /// One new video: YouTube's thumbnail, its title, creator and date. Picked ones have an accent ring and a check;
 /// skipped ones are grayed out. Once downloading, its progress.
 private struct PendingTile: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     let video: PendingVideo
     let pick: LongPick
     @State private var hovering = false
 
     var body: some View {
         let picked = pick.isPicked(video.id), skipped = pick.skipped.contains(video.id)
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
             Color.clear
                 .aspectRatio(16 / 9, contentMode: .fit)

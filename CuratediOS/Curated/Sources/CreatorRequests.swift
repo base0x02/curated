@@ -217,7 +217,7 @@ struct AddCreatorView: View {
             .navigationTitle("Add Creator")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if sending {
                         ProgressView()
@@ -282,13 +282,13 @@ struct AddCreatorView: View {
         Section {
             keepChoice(selected: !byCount, select: { set("keepMode", "days") }) {
                 Stepper(value: Binding(get: { days.wrappedValue }, set: { days.wrappedValue = $0; set("keepMode", "days") }), in: 1...365) {
-                    Text("Videos from the last ") + Text(Self.days(days.wrappedValue)).bold()
+                    Text("Videos from the last \(Text(Self.days(days.wrappedValue)).bold())")
                 }
             }
             .accessibilityIdentifier("keepDays")
             keepChoice(selected: byCount, select: { set("keepMode", "videos") }) {
                 Stepper(value: Binding(get: { count.wrappedValue }, set: { count.wrappedValue = $0; set("keepMode", "videos") }), in: 1...100) {
-                    Text("The newest ") + Text("\(count.wrappedValue) unwatched").bold()
+                    Text("The newest \(Text("\(count.wrappedValue) unwatched").bold())")
                 }
             }
             .disabled(shortsOff)
@@ -307,7 +307,7 @@ struct AddCreatorView: View {
             }
             if byCount && isShown("days") {
                 Stepper(value: days, in: 1...365) {
-                    Text("Long videos from the last ") + Text(Self.days(days.wrappedValue)).bold()
+                    Text("Long videos from the last \(Text(Self.days(days.wrappedValue)).bold())")
                 }
             }
         } header: {
@@ -509,7 +509,7 @@ struct OlderVideosView: View {
             .navigationTitle(target.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if sending {
                         ProgressView()
@@ -562,7 +562,7 @@ struct OlderVideosView: View {
 
     private func tile(_ video: OlderVideo) -> some View {
         let isPicked = picked.contains(video.id), isSkipped = skipped.contains(video.id)
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
         return Button {
             if isSkipped { skipped.remove(video.id) }
             if isPicked { picked.remove(video.id) } else { picked.insert(video.id) }

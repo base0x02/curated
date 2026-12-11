@@ -122,6 +122,10 @@ struct PendingVideo: Identifiable, Hashable {
 enum DownloadEngine {
     /// How many creators to download at once. Kept small so TikTok doesn't start rate limiting.
     static let maxConcurrent = 3
+    /// Long videos downloaded at once within one creator (the Suggestions playlist, or several picks from one
+    /// channel). Modest on purpose: YouTube's bot checks look at how many requests come in, so more streams at once
+    /// mostly add risk once the connection is full.
+    static let longVideosAtOnce = 3
 
     /// Creators that have never been downloaded first, then whoever has gone longest without a successful refresh,
     /// so the stalest feeds are fresh even if a run is stopped early.
@@ -157,6 +161,38 @@ enum DownloadEngine {
             for _ in 0..<maxConcurrent { startNext() }
             while await group.next() != nil { startNext() }
         }
+    }
+
+    /// A creator's videos posted in their day window with their current view counts, for the views list. Lists only,
+    /// downloads nothing; the counts are merged into `views.json` as a download's are. YouTube's feed has only the
+    /// latest 15 (`feedLimited`). `days` overrides the creator's window.
+    static func viewsList(_ creator: Creator, form: VideoForm, days: Int? = nil, settings: AppSettings,
+                          runner: ProcessRunner) async -> ViewsListing {
+        let folder = Library.folder(for: creator, form: form, settings: settings)
+        let cutoff = days.map { Date().addingTimeInterval(-Double($0) * 86_400).timeIntervalSince1970 }
+            ?? Library.cutoff(for: creator)
+        let listing: Listing
+        switch creator.platform {
+        case .tiktok:
+            guard let ytdlp = Tools.find("yt-dlp") else {
+                return ViewsListing(error: "yt-dlp not found. Install it with: brew install yt-dlp")
+            }
+            let cookieArgs = settings.cookieBrowser == .none ? [] : ["--cookies-from-browser", settings.cookieBrowser.rawValue]
+            listing = await listTikTok(creator, ytdlp: ytdlp, cookieArgs: cookieArgs, cutoff: cutoff, runner: runner)
+        case .youtube where !creator.playlist:
+            listing = await listYouTube(creator, form: form, profileFolder: Library.folder(for: creator.id, settings: settings),
+                                        cutoff: cutoff, log: { _ in })
+        default:
+            return ViewsListing(error: "This creator has no listing by date")
+        }
+        if runner.isCancelled { return ViewsListing(error: "Cancelled") }
+        Library.mergeViewCounts(listing.viewCounts, in: folder)
+        let videos = listing.recentIDs.map {
+            ListedVideo(id: $0, date: listing.dates[$0].map(Date.init(timeIntervalSince1970:)),
+                        title: listing.titles[$0], views: listing.viewCounts[$0])
+        }
+        return ViewsListing(videos: videos, error: listing.error.map(cleanError),
+                            feedLimited: creator.platform == .youtube && videos.count >= 15)
     }
 
     /// How many videos the older-videos picker reveals at a time. The grid only fetches thumbnails for tiles on screen.
@@ -402,7 +438,7 @@ enum DownloadEngine {
         let seeingLess = creator.seeLess && !creator.playlist && only == nil
         // Kept by count: only as many as it takes to get back to `keepVideos` unwatched.
         let counting = form == .short && creator.keepsByCount && !seeingLess
-        let played: Set<String> = counting ? Set(PlayedStore.load().filter(\.value.played).keys) : []
+        let played: Set<String> = counting ? PlayedStore.playedIDs() : []
         var needed = 0
         if counting, let keep = creator.keepVideos {
             // Bookmarks stay out of the mixes, so they don't count toward the videos kept.
@@ -528,8 +564,9 @@ enum DownloadEngine {
             log("\(name): \(toFetch.count) picked")
         }
 
-        /// One yt-dlp run over `ids`, long ones at up to `height` (nil: Best). Returns its errors.
-        func fetch(_ ids: [String], height: Int?) async -> [String] {
+        /// One yt-dlp run over `ids`, long ones at up to `height` (nil: Best). Returns its errors and how many it
+        /// downloaded.
+        func fetch(_ ids: [String], height: Int?) async -> (errors: [String], downloaded: Int) {
             let batch = FileManager.default.temporaryDirectory
                 .appendingPathComponent("curated-\(creator.id)-\(form.rawValue)-\(UUID().uuidString).txt")
             try? ids.map { videoURL(creator, form: form, id: $0) }.joined(separator: "\n")
@@ -550,6 +587,7 @@ enum DownloadEngine {
                 : longFormat + ["--write-thumbnail", "--convert-thumbnails", "jpg",
                                 "-o", "thumbnail:" + folder.appendingPathComponent("%(timestamp)s_%(id)s.%(ext)s").path]
             var errors: [String] = []
+            var downloaded = 0
             /// The video being downloaded, for `onVideo`.
             var current: String?
             let fetching = Set(ids)
@@ -586,13 +624,13 @@ enum DownloadEngine {
                 } else if line.hasPrefix("[download] Downloading item") {
                     log("\(name): \(line.replacingOccurrences(of: "[download] ", with: ""))")
                 } else if line.contains("Writing '%(") {
-                    result.newVideos += 1
+                    downloaded += 1
                     if let id = current { onVideo?(id, .done) }
                     current = nil
                 }
                 return true
             }
-            return errors
+            return (errors, downloaded)
         }
 
         // Phase 2: download only the new, in-range videos. Long videos picked at another resolution than the
@@ -605,11 +643,37 @@ enum DownloadEngine {
                 else { groups.append((height, [id])) }
             }
             var errors: [String] = []
-            for group in groups where !runner.isCancelled {
-                if groups.count > 1 {
-                    log("\(name): \(group.ids.count) at \(group.height.map { "up to \($0)p" } ?? "best resolution")")
+            if form == .long {
+                // Long videos: one yt-dlp run per video, `longVideosAtOnce` at a time. A single YouTube stream
+                // rarely fills a fast connection, and the Suggestions playlist is one creator, so the engine's
+                // creators-at-a-time alone would fetch every pick one after another.
+                var jobs = groups.flatMap { group in group.ids.map { (id: $0, height: group.height) } }[...]
+                let total = jobs.count
+                if total > 1 { log("\(name): \(total) videos, \(min(longVideosAtOnce, total)) at a time") }
+                var started = 0
+                await withTaskGroup(of: (errors: [String], downloaded: Int).self) { tasks in
+                    func startNext() {
+                        guard !runner.isCancelled, let job = jobs.popFirst() else { return }
+                        started += 1
+                        if total > 1 {
+                            log("\(name): starting video \(started) of \(total)"
+                                + (groups.count > 1 ? " at \(job.height.map { "up to \($0)p" } ?? "best resolution")" : ""))
+                        }
+                        tasks.addTask { await fetch([job.id], height: job.height) }
+                    }
+                    for _ in 0..<longVideosAtOnce { startNext() }
+                    while let done = await tasks.next() {
+                        errors += done.errors
+                        result.newVideos += done.downloaded
+                        startNext()
+                    }
                 }
-                errors += await fetch(group.ids, height: group.height)
+            } else {
+                for group in groups where !runner.isCancelled {
+                    let done = await fetch(group.ids, height: group.height)
+                    errors += done.errors
+                    result.newVideos += done.downloaded
+                }
             }
             if runner.isCancelled { result.error = "Cancelled" }
             else if let error = errors.last { result.error = cleanError(error) }
@@ -755,15 +819,19 @@ enum DownloadEngine {
         var listing = Listing()
         var oldStreak = 0
         var errors: [String] = []
+        // The title (the caption's first line; yt-dlp prints the rest on lines of their own, which don't parse) last.
         _ = await runner.run(ytdlp, ["--flat-playlist", "--lazy-playlist", "--no-warnings",
-                                     "--print", "LIST %(timestamp)s %(id)s %(view_count)s"]
+                                     "--print", "LIST %(timestamp)s %(id)s %(view_count)s %(title)s"]
                                     + cookieArgs + [creator.profileURL.absoluteString]) { line in
             if line.hasPrefix("ERROR") { errors.append(line); return true }
-            let parts = line.split(separator: " ")
-            guard parts.count == 4, parts[0] == "LIST", let ts = Double(parts[1]) else { return true }
+            let parts = line.split(separator: " ", maxSplits: 4)
+            guard parts.count >= 4, parts[0] == "LIST", let ts = Double(parts[1]) else { return true }
             if ts >= cutoff {
-                listing.recentIDs.append(String(parts[2]))
-                if let views = Int(parts[3]) { listing.viewCounts[String(parts[2])] = views }
+                let id = String(parts[2])
+                listing.recentIDs.append(id)
+                listing.dates[id] = ts
+                if let views = Int(parts[3]) { listing.viewCounts[id] = views }
+                if parts.count == 5, parts[4] != "NA" { listing.titles[id] = String(parts[4]) }
                 oldStreak = 0
             } else {
                 oldStreak += 1

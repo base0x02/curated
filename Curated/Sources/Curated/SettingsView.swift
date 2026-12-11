@@ -66,6 +66,14 @@ struct SettingsView: View {
             }
             .navigationSplitViewColumnWidth(190)
             .toolbar(removing: .sidebarToggle)
+            .safeAreaInset(edge: .bottom) {
+                Text("Curated \(AboutView.version.replacingOccurrences(of: "Version ", with: ""))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 12)
+            }
         } detail: {
             Group {
                 switch pane {
@@ -163,7 +171,7 @@ private func plural(_ count: Int, _ word: String) -> String { "\(count.formatted
 /// Custom cards rather than a form: the download's status up top, then each setting as a picture-led card, side by
 /// side where two belong together.
 private struct DownloadsSettings: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
 
     var body: some View {
         @Bindable var model = model
@@ -242,7 +250,7 @@ private struct DownloadsSettings: View {
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 40, height: 40)
-                            .background(Color.indigo.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Color.indigo.gradient, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Snooze creators for").font(.body.weight(.medium))
                             Text("How long Snooze stops a creator's downloads")
@@ -262,7 +270,7 @@ private struct DownloadsSettings: View {
                 CardGroup("Vine") {
                     HStack(spacing: 14) {
                         VineLogo(size: 40)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Classic Vines").font(.body.weight(.medium))
                             Text("From divine.video's archive, mixed into Automix")
@@ -296,38 +304,47 @@ private struct DownloadsSettings: View {
     private var hero: some View {
         HStack(spacing: 18) {
             CloudDownloadGraphic(active: model.isDownloading)
+            // A fixed shape whatever the status says: two lines of detail are always kept, the progress bar's room
+            // is kept while idle, and the button is as wide as the wider of its two titles. Otherwise each new
+            // activity line resized the card.
             VStack(alignment: .leading, spacing: 4) {
                 Text(statusTitle).font(.title3.weight(.semibold))
+                    .lineLimit(1)
                 Text(statusDetail)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                if model.isDownloading {
-                    ProgressView(value: model.downloadProgress ?? 0)
-                        .tint(.white)
-                        .padding(.top, 4)
-                }
+                    .monospacedDigit()
+                    .lineLimit(2, reservesSpace: true)
+                    .truncationMode(.middle)
+                ProgressView(value: model.downloadProgress ?? 0)
+                    .tint(.white)
+                    .padding(.top, 4)
+                    .opacity(model.isDownloading ? 1 : 0)
+                    .accessibilityHidden(!model.isDownloading)
             }
-            Spacer(minLength: 12)
-            Group {
-                if model.isDownloading {
-                    Button("Stop") { model.cancelDownloads() }
-                } else {
-                    Button("Download Now", action: model.downloadAll)
-                        .disabled(model.config.creators.isEmpty && !model.settings.vineEnabled)
-                }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ZStack {
+                Button("Stop") { model.cancelDownloads() }
+                    .opacity(model.isDownloading ? 1 : 0)
+                    .disabled(!model.isDownloading)
+                    .accessibilityHidden(!model.isDownloading)
+                Button("Download Now", action: model.downloadAll)
+                    .disabled(model.isDownloading || (model.config.creators.isEmpty && !model.settings.vineEnabled))
+                    .opacity(model.isDownloading ? 0 : 1)
+                    .accessibilityHidden(model.isDownloading)
             }
+            .padding(.leading, 12)
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
         }
         .padding(20)
         .background {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
                 .fill(LinearGradient(colors: [Color.curatedBlue.opacity(0.35), Color.logoCyan.opacity(0.12)],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.curatedBlue.opacity(0.35))
+                    RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Color.curatedBlue.opacity(0.35))
                 }
         }
     }
@@ -404,19 +421,6 @@ extension View {
         self
         #endif
     }
-
-    /// A settings card: a soft rounded panel with a hairline edge.
-    func card(highlighted: Bool = false) -> some View {
-        padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(highlighted ? 0.07 : 0.045),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(highlighted ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.08),
-                                  lineWidth: highlighted ? 1.5 : 1)
-            }
-    }
 }
 
 /// A platform to check when Curated opens: its logo and name, the whole card a toggle, lit while on.
@@ -429,7 +433,7 @@ private struct LaunchTile<Logo: View>: View {
         Button { withAnimation(.snappy(duration: 0.2)) { isOn.toggle() } } label: {
             HStack(spacing: 12) {
                 logo.frame(width: 40, height: 40)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.medium))
                     Text(isOn ? "Checks for new videos" : "Waits for the schedule")
@@ -442,7 +446,7 @@ private struct LaunchTile<Logo: View>: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             .card(highlighted: isOn)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.card))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -504,7 +508,7 @@ struct MenuPill<Content: View>: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         .contentShape(Rectangle())
     }
 }
@@ -596,8 +600,8 @@ private extension String {
 // MARK: - Playback
 
 private struct PlaybackSettings: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Playback.self) private var playback
+    private var model: AppModel { .shared }
+    private var playback: Playback { .shared }
 
     private static let quickPicks = [5, 10, 15, 20, 30, 45, 60]
 
@@ -729,7 +733,7 @@ private struct PlaybackSettings: View {
 
 /// A form's sidebar cards in rows: whether Automix plays each by default, and whether it stays at 1×.
 private struct CategoryRulesGroup: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     let form: VideoForm
 
     private static let column: CGFloat = 70
@@ -906,8 +910,8 @@ private struct TimeLimitDial: View {
 // MARK: - Storage
 
 private struct StorageSettings: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Playback.self) private var playback
+    private var model: AppModel { .shared }
+    private var playback: Playback { .shared }
     @State private var old: [URL] = []
     @State private var oldSize: Int64 = 0
     @State private var confirmUnwatched = false
@@ -998,7 +1002,7 @@ private struct StorageSettings: View {
                     }
                     .card()
                     .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.red.opacity(0.45))
+                        RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.red.opacity(0.45))
                     }
                 }
             }
@@ -1219,7 +1223,7 @@ private struct StorageUsage: View {
 // MARK: - Phone
 
 private struct PhoneSettings: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
 
     var body: some View {
         @Bindable var model = model
@@ -1297,9 +1301,9 @@ private struct AppearanceSettings: View {
                             VStack(spacing: 6) {
                                 preview(style)
                                     .frame(height: 78)
-                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                                     .overlay {
-                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                                             .strokeBorder(paneStyle == style ? Color.accentColor : Color.primary.opacity(0.12),
                                                           lineWidth: paneStyle == style ? 3 : 1)
                                     }
@@ -1432,7 +1436,7 @@ struct PaletteSwatch: View {
 // MARK: - Advanced
 
 private struct AdvancedSettings: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     @Environment(\.openWindow) private var openWindow
     @State private var versions: [String: String] = [:]
     @State private var updating = false
@@ -1485,7 +1489,7 @@ private struct AdvancedSettings: View {
                     .textSelection(.enabled)
             } else if name == "yt-dlp" {
                 HStack(spacing: 8) {
-                    if updating { ProgressView().controlSize(.small) }
+                    ProgressView().controlSize(.small).opacity(updating ? 1 : 0)
                     Button("Update") { Task { await updateYtDlp() } }
                         .disabled(updating || Tools.find("brew") == nil)
                 }

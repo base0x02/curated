@@ -47,7 +47,6 @@ struct Creator: Codable, Identifiable, Hashable {
     var seeLess: Bool?
     var snoozedUntil: Date?
     var isSuggested: Bool { suggested == true || isSuggestedKey(username) }
-    /// A channel with long videos on, whose older videos can be asked for. Nil from Macs before API 10.
     var isPlaylist: Bool { playlist == true }
     var isVine: Bool { vine == true || username.hasPrefix(vineKeyPrefix) }
     var id: String { username }
@@ -152,42 +151,71 @@ struct Manifest: Codable {
 
 /// Whether a video has been watched, and when that last changed. Shared with the Mac, which keeps
 /// the newest change for each video.
-struct PlayedMark: Codable, Equatable {
+struct PlayedMark: SyncedMark {
     var played: Bool
     var at: Date
+    /// Watched wins a tie, so nothing comes back as new.
+    var tieBreak: Double { played ? 1 : 0 }
 
     /// The Mac reads whole-second ISO 8601 dates only.
-    static func now(_ played: Bool) -> PlayedMark {
-        PlayedMark(played: played, at: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)))
-    }
+    static func now(_ played: Bool) -> PlayedMark { PlayedMark(played: played, at: nowRounded) }
 }
 
 /// Whether a video is saved to Watch Later (or bookmarked), and when that last changed. Merged with the Mac like
 /// PlayedMark.
-struct WatchLaterMark: Codable, Equatable {
+struct WatchLaterMark: SyncedMark {
     var saved: Bool
     var at: Date
+    /// Saved wins a tie, so nothing is lost.
+    var tieBreak: Double { saved ? 1 : 0 }
 
-    static func now(_ saved: Bool) -> WatchLaterMark {
-        WatchLaterMark(saved: saved, at: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)))
-    }
+    static func now(_ saved: Bool) -> WatchLaterMark { WatchLaterMark(saved: saved, at: nowRounded) }
 }
 
 /// How far into a long video playback got, and when that last changed, merged with the Mac: the newest change wins.
 /// No `seconds` means it was cleared (the video was finished), which syncs too.
-struct PositionMark: Codable, Equatable {
+struct PositionMark: SyncedMark {
     var seconds: Double?
     var at: Date
+    /// Within the same second, a cleared one and then the furthest.
+    var tieBreak: Double { seconds ?? .infinity }
 
-    static func now(_ seconds: Double?) -> PositionMark {
-        PositionMark(seconds: seconds, at: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)))
-    }
+    static func now(_ seconds: Double?) -> PositionMark { PositionMark(seconds: seconds, at: nowRounded) }
+}
 
-    /// Newest wins. Within the same second, a cleared one and then the furthest, so every device settles on the same mark.
-    func supersedes(_ other: PositionMark?) -> Bool {
+/// A synced mark: a state and when it last changed. The newest change wins; within the same second the larger
+/// `tieBreak`, the same rule as the Mac's, so every device settles on the same answer. Never delete a mark to clear
+/// it: store the cleared state with a new date.
+protocol SyncedMark: Codable, Equatable {
+    var at: Date { get }
+    var tieBreak: Double { get }
+}
+
+extension SyncedMark {
+    func supersedes(_ other: Self?) -> Bool {
         guard let other else { return true }
         if at != other.at { return at > other.at }
-        return (seconds ?? .infinity) > (other.seconds ?? .infinity)
+        return tieBreak > other.tieBreak
+    }
+
+    /// Whole seconds: the Mac reads whole-second ISO 8601 dates only.
+    static var nowRounded: Date { Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)) }
+}
+
+enum SyncedMarks {
+    /// `local` with each of `incoming`'s marks that supersedes the local one.
+    static func merge<M: SyncedMark>(_ local: [String: M], _ incoming: [String: M]) -> [String: M] {
+        var marks = local
+        for (id, mark) in incoming where mark.supersedes(marks[id]) { marks[id] = mark }
+        return marks
+    }
+
+    /// `marks` without the ones for videos the Mac no longer lists (not in `present`) that changed over 180 days ago,
+    /// so the files stop growing forever. The Mac forgets them too.
+    static func pruned<M: SyncedMark>(_ marks: [String: M], present: Set<String>?) -> [String: M] {
+        guard let present else { return marks }
+        let cutoff = Date().addingTimeInterval(-180 * 24 * 3600)
+        return marks.filter { id, mark in present.contains(id) || mark.at > cutoff }
     }
 }
 

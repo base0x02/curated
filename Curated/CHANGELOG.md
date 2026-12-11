@@ -372,3 +372,63 @@ Release of everything since 1.5: phone sync with the Fold and the new pairing sc
 - Snoozed creators have a Zzz on their avatar and See Less ones a turtle, and their row says until when or how often
 - Phones can set See Less and Snooze too, and see them (API 12)
 - Adding a creator from a phone: the Keep choice now reads as it does here, "Videos from the last N days" or "The newest N unwatched", and the days only show when they apply
+
+## 2026-11-27 · Views list, per-creator right-click fix
+
+- Right-clicking a creator in the sidebar now acts on that creator. Before, Mark All as Watched (and the rest of the menu) went to the first creator in the category, and the whole category lit up
+- See Views List: right-click a creator's views button in Creators & Downloads. It lists their videos from the download window, or the last 30 or 60 days, with each one's views and whether it's downloaded, watched or under the minimum, sortable by date or views
+- The top shows the average and typical (median) views, and how many videos are popular or quiet: far above or below the creator's usual, judged on the spread around the median so a few hits don't hide each other
+- Two charts show how many videos fall in each view range (1K, 2K, 5K, 10K…), in total and per week, with popular ranges in orange
+- Use … as Minimum sets the creator's minimum views to the least-viewed popular video's count
+
+## 2026-11-27 · Christmas icon
+
+- Curated has a Christmas app icon for the holidays (2.4 build 34)
+
+## 2026-11-27 · Snowier Christmas icon
+
+- The Christmas icon has falling snow (2.4 build 35)
+
+## 2026-11-29 · Cleanup: faster, tidier, steadier
+
+- Coming back to Curated is quicker: each creator's video details are only read again when they've changed
+- Watched marks, Watch Later, bookmarks and positions are saved in the background, so marking a video never waits on the disk, and a save that fails is written to the download log
+- Watched history no longer grows forever: marks for videos gone for over 180 days are forgotten (watched ones only once a download archive still lists them, so nothing comes back)
+- Two devices changing the same video in the same second now always settle on the same answer
+- A long-video creator's resolution moved from the row into its ⋯ menu (Long Video Resolution); the row's counts show a limit when one is set
+- Rounded corners and cards follow one shared set of sizes; Curated now needs macOS 26
+- The Playback menu's Time Limit item follows the kind of video showing (2.4 build 36)
+
+## 2026-11-29 · A more Mac-like window
+
+- The toolbar has the Short | Long switch in the middle (with each kind's mark), Phone Sync and Download All on the right, and a button for the inspector. Every screen has the same title bar, and the video starts below it
+- The sidebar can be hidden (⌃⌘S); Creators & Downloads is a row in it, and its bottom only shows Now Playing and download progress. Settings is ⌘, as usual
+- A short video's queue is a resizable inspector on the right (⌥⌘I)
+- Creators & Downloads is a sortable table: click a column to sort, select several creators, press Delete to remove, right-click for the rest. A selected creator's settings are in the inspector. Add Creator is the blue + in the toolbar (⌘N), and the category bar's View Options menu groups, filters and edits categories
+- New Go menu (Automix, Top, Watch Later, Bookmarks, Creators & Downloads), View > Short/Long Videos (⌘1/⌘2), and Playback > Play/Pause (⌥⌘P) and Skip 10 Seconds (⌥⌘← / ⌥⌘→)
+- Controls over the video use clear glass, Apple's style for media; the sidebar is the system's floating glass with its cards on plain fills (2.4 build 37)
+
+## 2026-11-29 · Watch pills, Creators in the sidebar
+
+- Watch Later and Bookmarks are small pills with their counts in the sidebar's Watch header, and an Edit pill on the Creators header opens Creators & Downloads (the Library section at the bottom of the sidebar is gone)
+- A category card's own Automix and Top buttons are gone: hold (or Option-click) the Automix or Top tile and pick the card instead. A Force Touch trackpad taps when the hold takes
+- The version is back, at the bottom of Settings' sidebar
+- Creators & Downloads' bottom bar no longer wraps its text in a narrow window (2.4 build 38)
+
+## 2026-12-05 · Creators in the toolbar switch
+
+- The toolbar's Short | Long switch has a third option, Creators, that opens Creators & Downloads and stays selected while it's open. From there, Short or Long (or ⌘1/⌘2) goes back to the videos (2.5 build 41)
+
+## 2026-12-08 · Faster long downloads, a steadier download card
+
+- Picked long videos download three at a time within a creator, so a batch of Suggested videos (all one Suggestions playlist) no longer goes one by one and can use more of a fast connection
+- Settings' download card keeps one size while downloading: the status always has room for two lines, the progress bar's space is kept, and Stop takes Download Now's place without moving anything. The yt-dlp Update button no longer shifts when its spinner shows (2.5 build 42)
+
+## 2026-12-08 · iPod exports sync the iPod
+
+- When an iPod export saves into a folder on another Mac's share (the iTunes library's Automatically Add to iTunes folder), Curated asks that Mac over ssh to run its `~/Library/Scripts/Sync iPod.scpt`, which waits for iTunes to import the new videos and then syncs the iPod if one is connected. No iPod, or the Mac can't be reached, and it's only noted in the download log. When it works, the export's result says so (2.5 build 43)
+
+## 2026-12-08 · iPod classic mixes fit its screen
+
+- An iPod classic Video Mix is now 320×240, the classic's own landscape screen, instead of a tall 320×560 that played as a small strip
+- Settings > iPod > Video Mix has Fit to Screen for the classic: On Its Side (the default, like the nano: turned so you watch with the iPod held sideways, most of each video showing) or Cropped (watch it upright; a band from the middle of each video, losing much of the top and bottom) (2.5 build 44)

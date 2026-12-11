@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Checkbox
@@ -704,6 +705,11 @@ private fun SyncSection(pairing: Pairing) {
     OutlinedButton(onClick = { state.addingCreator = true }, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Filled.PersonAdd, null, Modifier.padding(end = 8.dp).size(18.dp))
         Text("Add Creator")
+    }
+
+    OutlinedButton(onClick = { state.takingBreaks = true }, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Filled.Snooze, null, Modifier.padding(end = 8.dp).size(18.dp))
+        Text("See Less / Snooze")
     }
 
     if (confirmUnpair) {

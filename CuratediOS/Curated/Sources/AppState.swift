@@ -384,8 +384,7 @@ final class AppState {
     /// Keeps the newest position of each video. One saved before the video was last marked watched is cleared, so a
     /// watched video starts from the top on every device.
     private func mergePositions(_ incoming: [String: PositionMark]) {
-        var merged = positionMarks
-        for (id, mark) in incoming where mark.supersedes(merged[id]) { merged[id] = mark }
+        var merged = SyncedMarks.pruned(SyncedMarks.merge(positionMarks, incoming), present: manifestVideoIDs)
         for (id, mark) in merged where mark.seconds != nil {
             if let played = marks[id], played.played, played.at >= mark.at {
                 merged[id] = PositionMark(seconds: nil, at: played.at)
@@ -524,9 +523,7 @@ final class AppState {
     }
 
     private func mergeWatchLater(_ incoming: [String: WatchLaterMark]) {
-        for (id, mark) in incoming where mark.at > (watchLaterMarks[id]?.at ?? .distantPast) {
-            watchLaterMarks[id] = mark
-        }
+        watchLaterMarks = SyncedMarks.pruned(SyncedMarks.merge(watchLaterMarks, incoming), present: manifestVideoIDs)
         store.saveWatchLater(watchLaterMarks)
     }
 
@@ -549,9 +546,7 @@ final class AppState {
     }
 
     private func mergeBookmarks(_ incoming: [String: WatchLaterMark]) {
-        for (id, mark) in incoming where mark.at > (bookmarkMarks[id]?.at ?? .distantPast) {
-            bookmarkMarks[id] = mark
-        }
+        bookmarkMarks = SyncedMarks.pruned(SyncedMarks.merge(bookmarkMarks, incoming), present: manifestVideoIDs)
         store.saveBookmarks(bookmarkMarks)
     }
 
@@ -583,11 +578,12 @@ final class AppState {
         return suggestions + rest
     }
 
+    /// Every video the Mac lists, so marks for ones long gone can be forgotten (`SyncedMarks.pruned`).
+    private var manifestVideoIDs: Set<String>? { manifest.map { Set($0.videos.map(\.id)) } }
+
     /// Keeps the newer state of each video.
     private func mergePlayed(_ incoming: [String: PlayedMark]) {
-        for (id, mark) in incoming where mark.at > (marks[id]?.at ?? .distantPast) {
-            marks[id] = mark
-        }
+        marks = SyncedMarks.pruned(SyncedMarks.merge(marks, incoming), present: manifestVideoIDs)
         played = Set(marks.filter(\.value.played).keys)
         store.savePlayed(marks)
     }

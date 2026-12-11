@@ -13,7 +13,7 @@
     <application
         android:name=".CuratedApplication"
         android:label="${appLabel}"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_christmas"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Curated"
         android:usesCleartextTraffic="true"

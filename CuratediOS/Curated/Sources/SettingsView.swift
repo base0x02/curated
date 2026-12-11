@@ -80,8 +80,10 @@ struct SettingsView: View {
     }
 
     private var doneButton: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }
+        // The system's Close button (an ✕), at the top: Apple keeps Back and Close first, which on iPhone Duo is the top
+        // of the toolbar down the side.
+        ToolbarItem(placement: .cancellationAction) {
+            Button(role: .close) { dismiss() }
                 .accessibilityIdentifier("settingsDone")
         }
     }
@@ -109,14 +111,14 @@ struct SettingsView: View {
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 28, height: 28)
-                                    .background(option.tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                    .background(option.tint.gradient, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                                 Text(option.title).foregroundStyle(.primary)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
                             .background(page == option ? Color.accentColor.opacity(0.18) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -577,7 +579,7 @@ private struct PairSections: View {
     var body: some View {
         Section {
         } footer: {
-            Text("On your Mac, open Curated, click the antenna button at the bottom of the sidebar and choose **Pair a Phone**. Then pick your Mac here and enter the code it shows.")
+            Text("On your Mac, open Curated, click **Phone Sync** in the toolbar (or choose File › Phone Sync…) and choose **Pair a Phone**. Then pick your Mac here and enter the code it shows.")
                 .font(.subheadline)
         }
 

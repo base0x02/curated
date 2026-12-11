@@ -14,7 +14,7 @@ Curated downloads recent videos from a list of creators you pick, on a schedule 
 
 ```sh
 ./build.sh            # builds ./Curated.app
-./build.sh --install  # also copies it to ~/Applications
+./build.sh --install  # also copies it to /Applications
 ```
 
 ## How it works

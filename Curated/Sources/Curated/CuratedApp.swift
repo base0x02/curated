@@ -3,20 +3,12 @@ import SwiftUI
 
 struct CuratedApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
-    @State private var model: AppModel
-    @State private var playback: Playback
-
-    init() {
-        let model = AppModel()
-        _model = State(initialValue: model)
-        _playback = State(initialValue: Playback(model: model))
-    }
+    private let model = AppModel.shared
+    private let playback = Playback.shared
 
     var body: some Scene {
         WindowGroup("Curated") {
             ContentView()
-                .environment(model)
-                .environment(playback)
                 .frame(minHeight: 620)  // each screen sets its own minimum width
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     // Pick up anything the overnight job downloaded.
@@ -25,20 +17,19 @@ struct CuratedApp: App {
         }
         .commands {
             AboutCommand()
+            SidebarCommands()
             DownloadCommands(model: model, playback: playback)
             QueueCommands(model: model)
+            GoCommands()
             PlaybackCommands(model: model, playback: playback)
         }
 
         Settings {
             SettingsView()
-                .environment(model)
-                .environment(playback)
         }
 
         Window("Download Log", id: "log") {
             DownloadLogView()
-                .environment(model)
         }
         .defaultSize(width: 720, height: 360)
 
@@ -71,23 +62,56 @@ struct AboutCommand: Commands {
     }
 }
 
-/// View menu: shows or hides the queue beside a short video, or a long video's Up Next panel.
+/// View menu: Short or Long Videos, and the inspector: the queue beside a short video (or a long video's Up Next
+/// panel), or the selected creator's details in Creators & Downloads.
 struct QueueCommands: Commands {
     let model: AppModel
     @AppStorage("queueHidden") private var queueHidden = false
     @FocusedValue(\.toggleUpNextFromMenu) private var toggleUpNext
     @FocusedValue(\.upNextShown) private var upNextShown
+    @FocusedValue(\.windowActions) private var window
 
     var body: some Commands {
         CommandGroup(after: .toolbar) {
-            if model.form == .long {
+            Divider()
+            Toggle("Short Videos", isOn: Binding(get: { model.form == .short }, set: { if $0 { window?.showForm(.short) } }))
+                .keyboardShortcut("1", modifiers: .command)
+                .disabled(window == nil)
+            Toggle("Long Videos", isOn: Binding(get: { model.form == .long }, set: { if $0 { window?.showForm(.long) } }))
+                .keyboardShortcut("2", modifiers: .command)
+                .disabled(window == nil)
+            Divider()
+            if model.form == .long && toggleUpNext != nil {
                 Button(upNextShown == true ? "Hide Queue" : "Show Queue") { toggleUpNext?() }
-                    .disabled(toggleUpNext == nil)
+                    .keyboardShortcut("i", modifiers: [.command, .option])
             } else {
-                Button(queueHidden ? "Show Queue" : "Hide Queue") {
-                    withAnimation(.snappy(duration: 0.3)) { queueHidden.toggle() }
-                }
+                Button("Show or Hide Inspector") { window?.toggleInspector() }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                    .disabled(window == nil)
             }
+            Divider()
+        }
+    }
+}
+
+/// Go menu: the sidebar's places, so each is a keystroke away.
+struct GoCommands: Commands {
+    @FocusedValue(\.windowActions) private var window
+
+    var body: some Commands {
+        CommandMenu("Go") {
+            let long = window?.form == .long
+            Button(long ? "Latest" : "Automix") { window?.go(.firstMix) }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+            Button(long ? "Automix" : "Top \(PlaybackMode.topCount(nil, form: .short))") { window?.go(.secondMix) }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+            Button("Watch Later") { window?.go(.watchLater) }
+                .keyboardShortcut("3", modifiers: [.command, .option])
+            Button("Bookmarks") { window?.go(.bookmarks) }
+                .keyboardShortcut("4", modifiers: [.command, .option])
+            Divider()
+            Button("Creators & Downloads") { window?.go(.manage) }
+                .keyboardShortcut("0", modifiers: .command)
         }
     }
 }
@@ -100,6 +124,17 @@ struct PlaybackCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Playback") {
+            // Not Space, which would steal spaces typed into search and text fields.
+            Button(playback.isPlaying ? "Pause" : "Play") { playback.togglePlayPause() }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(playback.current == nil)
+            Button("Skip Back 10 Seconds") { playback.skip(by: -10) }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .disabled(playback.current == nil)
+            Button("Skip Ahead 10 Seconds") { playback.skip(by: 10) }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .disabled(playback.current == nil)
+            Divider()
             Button("Next Video") { playback.next() }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
                 .disabled(playback.current == nil)
@@ -109,7 +144,7 @@ struct PlaybackCommands: Commands {
             Divider()
             Picker("Playback Speed", selection: Binding(get: { playback.speed }, set: { playback.setSpeed($0) })) {
                 ForEach(Playback.speeds, id: \.self) { speed in
-                    Text(speed == 1 ? "1×" : speed == 2 ? "2×" : "1.5×").tag(speed)
+                    Text("\(speed.formatted(.number.precision(.fractionLength(0...2))))×").tag(speed)
                 }
             }
             .disabled(playback.speedLocked)
@@ -122,7 +157,8 @@ struct PlaybackCommands: Commands {
             let timeLimited = playback.timeLimitMinutes != nil
             Button(timeLimited ? "End Time Limit" : "Time Limit") { toggleTimeLimit?() }
                 .disabled(toggleTimeLimit == nil
-                          || (!timeLimited && (model.libraries + model.vineLibraries).allSatisfy { model.unplayedCount($0) == 0 }))
+                          || (!timeLimited && model.automixLibraries(playback.current?.form ?? model.form)
+                              .allSatisfy { model.unplayedCount($0) == 0 }))
             Divider()
             Button(playback.current.map(model.isSavedForLater) == true ? "Remove from Watch Later" : "Watch Later") {
                 playback.toggleWatchLater()
@@ -151,7 +187,18 @@ struct DownloadCommands: Commands {
     let playback: Playback
     @Environment(\.openWindow) private var openWindow
 
+    @FocusedValue(\.windowActions) private var window
+
     var body: some Commands {
+        // One window plays everything, so New Window gives way to Add Creator.
+        CommandGroup(replacing: .newItem) {
+            Button("Add Creator…") { window?.addCreator() }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(window == nil)
+            Button("Phone Sync…") { window?.phoneSync() }
+                .disabled(window == nil)
+            Divider()
+        }
         CommandGroup(after: .newItem) {
             Button("Download All Now") { model.downloadAll() }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
@@ -173,7 +220,10 @@ struct DownloadCommands: Commands {
 }
 
 struct AboutView: View {
-    private var version: String {
+    private var version: String { Self.version }
+
+    /// "Version 2.4 (38)": also at the bottom of Settings' sidebar.
+    static var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = info?["CFBundleVersion"] as? String

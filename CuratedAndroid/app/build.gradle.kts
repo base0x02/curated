@@ -14,8 +14,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Kept in step with the Mac app's VERSION and BUILD_NUMBER.
-        versionCode = 33
-        versionName = "2.3"
+        versionCode = 37
+        versionName = "2.5"
         manifestPlaceholders["appLabel"] = "Curated"
         // `-PautoTest` builds a copy that installs beside the real app with its own data, for testing on a real phone.
         if (project.hasProperty("autoTest")) {

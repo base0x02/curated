@@ -64,7 +64,7 @@ struct LongThumbnail: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
-                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: Radius.badge, style: .continuous))
                         .padding(.trailing, 6)
                         .padding(.bottom, progress == nil ? 6 : 10)
                 }
@@ -141,7 +141,7 @@ struct LongVideoRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            LongThumbnail(video: video, isCurrent: isCurrent, cornerRadius: 8)
+            LongThumbnail(video: video, isCurrent: isCurrent, cornerRadius: Radius.small)
                 .frame(width: 150)
             VStack(alignment: .leading, spacing: 3) {
                 Text(video.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
@@ -162,6 +162,12 @@ struct LongVideoRow: View {
 }
 
 /// One video in a creator's gallery: the thumbnail, then title, description and details underneath.
+extension EnvironmentValues {
+    /// The narrowest a thumbnail in the long-video galleries gets. Smaller beside the sidebar on iPhone Duo's inner
+    /// display in landscape, so a few show across.
+    @Entry var galleryColumnMinimum: CGFloat = 280
+}
+
 struct GalleryCard: View {
     @Environment(AppState.self) private var app
     let video: Video
@@ -171,7 +177,7 @@ struct GalleryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LongThumbnail(video: video, isCurrent: isCurrent, cornerRadius: 12)
+            LongThumbnail(video: video, isCurrent: isCurrent, cornerRadius: Radius.tile)
             Text(video.displayTitle).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
             if showCreator, let library = app.library(video.creator, form: .long) {
                 Text(library.creator.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(Color.youTubeRed)
@@ -188,6 +194,7 @@ struct GalleryCard: View {
 
 /// The gallery itself: the creator (or playlist) on top, then a card per video, more across on wider screens.
 struct LongGallery: View {
+    @Environment(\.galleryColumnMinimum) private var galleryColumnMinimum
     @Environment(AppState.self) private var app
     @Environment(Playback.self) private var playback
     let library: CreatorLibrary
@@ -214,7 +221,7 @@ struct LongGallery: View {
                     ContentUnavailableView("No Videos Yet", systemImage: "rectangle.stack",
                                            description: Text("They appear here after the next sync."))
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16, alignment: .top)], spacing: 22) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: galleryColumnMinimum), spacing: 16, alignment: .top)], spacing: 22) {
                         ForEach(Array(app.longVideos(library).enumerated()), id: \.element.id) { index, video in
                             Button { play(index) } label: {
                                 GalleryCard(video: video,
@@ -234,6 +241,7 @@ struct LongGallery: View {
 /// Long videos' Latest as a gallery, like a creator's: the unwatched Suggestions first, then everything else newest
 /// first (AppState.latestVideos). Picking a video plays the list from there.
 struct LatestGallery: View {
+    @Environment(\.galleryColumnMinimum) private var galleryColumnMinimum
     @Environment(AppState.self) private var app
     @Environment(Playback.self) private var playback
     let category: String?
@@ -248,7 +256,7 @@ struct LatestGallery: View {
                         .font(.system(size: 26, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 56, height: 56)
-                        .background(Color.logoRed.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Color.logoRed.gradient, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(Self.title(category, app)).font(.title2.weight(.bold)).lineLimit(2)
                         Text("\(videos.count) unwatched · " + formatLength(videos.reduce(0) { $0 + ($1.duration ?? 0) }))
@@ -259,7 +267,7 @@ struct LatestGallery: View {
                     ContentUnavailableView("All Caught Up", systemImage: "checkmark.circle",
                                            description: Text("New long videos appear here after the next sync."))
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16, alignment: .top)], spacing: 22) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: galleryColumnMinimum), spacing: 16, alignment: .top)], spacing: 22) {
                         ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
                             Button { play(videos, index) } label: {
                                 GalleryCard(video: video,
@@ -298,7 +306,7 @@ struct LatestView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Long Home lands here when upright, so the form switch is on hand without going Back.
-            if !sideways, category == nil { ToolbarItem(placement: .topBarTrailing) { FormSwitchButton() } }
+            if !sideways, category == nil { ToolbarItem(placement: .topBarTrailing) { FormSwitchButton() }.keptOnBar() }
         }
         .safeAreaInset(edge: .bottom) { if !sideways { NowPlayingBar() } }
         .modifier(SidebarHeader {
@@ -452,7 +460,7 @@ struct LongCreatorView: View {
                 .accessibilityIdentifier("olderVideos")
             }
             if let library, !library.videos.isEmpty {
-                Menu("Mark All", systemImage: "ellipsis.circle") { MarkAllButtons(library: library) }
+                Menu("Mark All", systemImage: "checklist") { MarkAllButtons(library: library) }
             }
         }
         .safeAreaInset(edge: .bottom) { NowPlayingBar() }
@@ -543,7 +551,7 @@ struct PlaylistsCard: View {
                 Spacer(minLength: 0)
             }
             .padding(8)
-            .background(selected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(selected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -560,7 +568,7 @@ struct UpNextCard: View {
     var body: some View {
         VStack(spacing: 12) {
             Text("Up Next").font(.headline).foregroundStyle(.secondary)
-            LongThumbnail(video: next, cornerRadius: 12).frame(width: 260)
+            LongThumbnail(video: next, cornerRadius: Radius.tile).frame(width: 260)
             Text(next.displayTitle).font(.title3.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2)
                 .frame(maxWidth: 300)
             HStack(spacing: 10) {
@@ -572,88 +580,9 @@ struct UpNextCard: View {
         }
         .foregroundStyle(.white)
         .padding(22)
-        .glassBackground(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .glassBackground(in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .padding(24)
         .environment(\.colorScheme, .dark)
-    }
-}
-
-/// Long videos play in Apple's own player (AVPlayerViewController), like the TV app: its controls skip back and ahead
-/// 10 seconds, scrub, change speed, and go full screen (turning an iPhone sideways) or picture in picture. It shares
-/// Playback's one AVPlayer, so the queue, resume and Up Next work as for short videos.
-struct StockPlayerView: UIViewControllerRepresentable {
-    let playback: Playback
-    /// Off when the screen has its own controls (iPhone Duo partly folded).
-    var showsControls = true
-
-    func makeCoordinator() -> Coordinator { Coordinator(playback: playback) }
-
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
-        controller.showsPlaybackControls = true
-        controller.videoGravity = .resizeAspect
-        controller.allowsPictureInPicturePlayback = true
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
-        // Playback keeps the lock screen and Control Center up to date itself.
-        controller.updatesNowPlayingInfoCenter = false
-        controller.exitsFullScreenWhenPlaybackEnds = false
-        controller.view.backgroundColor = .clear
-        controller.delegate = context.coordinator
-        playback.show(in: controller)
-        return controller
-    }
-
-    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        controller.showsPlaybackControls = showsControls
-    }
-
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: Coordinator) {
-        coordinator.playback.hide(from: controller)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
-        let playback: Playback
-        init(playback: Playback) { self.playback = playback }
-
-        // Full screen holds an iPhone sideways until it's left (OrientationLock).
-        nonisolated func playerViewController(_ controller: AVPlayerViewController,
-                                              willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
-            MainActor.assumeIsolated {
-                playback.isStockFullscreen = true
-                OrientationLock.lockLandscape(true, in: controller.view.window?.windowScene)
-            }
-        }
-
-        nonisolated func playerViewController(_ controller: AVPlayerViewController,
-                                              willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
-            MainActor.assumeIsolated {
-                let scene = controller.view.window?.windowScene
-                coordinator.animate(alongsideTransition: nil) { [playback] context in
-                    guard !context.isCancelled else { return }
-                    OrientationLock.lockLandscape(false, in: scene)
-                    playback.isStockFullscreen = false
-                }
-            }
-        }
-
-        nonisolated func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) {
-            MainActor.assumeIsolated { playback.setStockPip(true) }
-        }
-
-        nonisolated func playerViewController(_ controller: AVPlayerViewController,
-                                              failedToStartPictureInPictureWithError error: Error) {
-            Diagnostics.log("Stock player PiP failed to start: \(error)")
-        }
-
-        nonisolated func playerViewControllerDidStopPictureInPicture(_ controller: AVPlayerViewController) {
-            MainActor.assumeIsolated { playback.setStockPip(false) }
-        }
-
-        nonisolated func playerViewController(_ controller: AVPlayerViewController,
-                                              restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
-            completion(true)
-        }
     }
 }
 
@@ -678,7 +607,7 @@ struct LongFullscreen: View {
 
 /// A long video on an iPhone, upright or full screen: our own layer and controls rather than the stock player's, so
 /// both are the same player and full screen is ours to hold sideways. A tap shows the controls (back and ahead 10
-/// seconds, play or pause, the scrub bar, full screen or exit; picture in picture is in the page's buttons); while playing they go away 3 seconds
+/// seconds, play or pause, the scrub bar, full screen or exit at the bottom right (on iPad, full screen is beside Share under the video); picture in picture is in the page's buttons); while playing they go away 3 seconds
 /// after the last touch. Full screen adds the speed menu, picture in picture, bookmark and watched at the top right,
 /// double taps on either half to skip, and holding the right half for 2×. The Up Next and caught-up cards take their
 /// place at the end of a video.
@@ -686,7 +615,15 @@ struct LongVideoPlayer: View {
     @Environment(AppState.self) private var app
     @Environment(Playback.self) private var playback
     let fullscreen: Bool
+    /// Off on iPad, where the full screen button sits beside Share under the video.
+    var showsFullscreenButton = true
+    /// Upright on an iPhone: the controls sit under the video instead (PlayerScreen), and a tap plays or pauses.
+    var controlsBelow = false
     let toggleFullscreen: () -> Void
+    @Environment(\.showCreatorVideos) private var showCreatorVideos
+    /// Full screen: where the front camera is (iPhone Duo's outer display), so the full screen button can sit just above
+    /// it rather than beside the scrub bar, where the camera would cover it.
+    @State private var camera: CGRect?
     @State private var controlsShown = true
     /// Each touch keeps the controls up 3 more seconds.
     @State private var touches = 0
@@ -724,7 +661,7 @@ struct LongVideoPlayer: View {
             // ahead 10 seconds and the left half to go back (each further tap 10 more), and hold the right half for
             // 2×. The buttons sit above it, each with a whole 44-point target of its own.
             gestureLayer
-            if controlsShown && !ended { controls.transition(.opacity) }
+            if controlsShown && !ended && !controlsBelow { controls.transition(.opacity) }
             if skipSide != 0 { skipFlash.transition(.opacity) }
             if playback.isHoldingFast {
                 Label("2×", systemImage: "forward.fill")
@@ -741,12 +678,30 @@ struct LongVideoPlayer: View {
                 UpNextCard(next: next).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .overlay(alignment: .topLeading) {
-            // Always there at the end of a video in full screen, when the cards replace the other controls.
-            if fullscreen && (controlsShown || ended) {
+        .overlay(alignment: .bottomTrailing) {
+            // At the end of a video in full screen the cards replace the other controls, but the way out stays.
+            if fullscreen && ended && camera == nil {
                 GlassIconButton(symbol: "arrow.down.right.and.arrow.up.left", label: "Exit Full Screen", action: toggleFullscreen)
                     .padding(16)
                     .transition(.opacity)
+            }
+        }
+        .overlay {
+            // Full screen beside the camera (iPhone Duo's outer display): the way out sits just above it, shown with the
+            // other controls (and always at the end of a video).
+            if fullscreen, let camera {
+                GlassIconButton(symbol: "arrow.down.right.and.arrow.up.left", label: "Exit Full Screen", action: toggleFullscreen)
+                    .position(x: camera.midX, y: max(30, camera.minY - 34))
+                    .opacity(controlsShown || ended ? 1 : 0)
+                    .allowsHitTesting(controlsShown || ended)
+            }
+        }
+        .background {
+            // Only on iPhone Duo: other iPhones' Dynamic Island is a camera region too, and the button stays put there.
+            if fullscreen && app.foldable {
+                GeometryReader { geo in
+                    Color.clear.onChange(of: Self.cameraFrame(geo), initial: true) { _, frame in camera = frame }
+                }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -838,12 +793,13 @@ struct LongVideoPlayer: View {
         .accessibilityElement()
         .accessibilityLabel("Video")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { setShown(!controlsShown) }
+        .accessibilityAction { if controlsBelow { playback.togglePlayPause() } else { setShown(!controlsShown) } }
         .accessibilityAction(named: "Back 10 seconds") { skip(-1) }
         .accessibilityAction(named: "Ahead 10 seconds") { skip(1) }
     }
 
     private func tapped(side: Int) {
+        if controlsBelow { return playback.togglePlayPause() }
         guard fullscreen else { return setShown(!controlsShown) }
         let now = Date()
         pendingTap?.cancel()
@@ -885,39 +841,10 @@ struct LongVideoPlayer: View {
         .accessibilityHidden(true)
     }
 
-    /// Full screen's buttons at the top right: the speed (a menu of speeds), picture in picture, bookmark and watched.
+    /// Full screen's buttons at the top right: speed (a menu of speeds), autoplay, picture in picture, bookmark,
+    /// watched and the creator's videos.
     private func fullscreenButtons(_ video: Video) -> some View {
-        let bookmarked = app.isBookmarked(video)
-        let played = app.isPlayed(video)
-        return HStack(spacing: 12) {
-            Menu {
-                Picker("Playback Speed", selection: Binding(get: { playback.shownSpeed }, set: { playback.setSpeed($0) })) {
-                    ForEach(Playback.speeds, id: \.self) { Text(formatSpeed($0)).tag($0) }
-                }
-            } label: {
-                Text(formatSpeed(playback.shownSpeed))
-                    .font(.footnote.weight(.semibold))
-                    .monospacedDigit()
-                    .frame(width: 44, height: 44)
-                    .glassBackground(in: Circle(), interactive: true)
-            }
-            .accessibilityLabel("Playback speed \(formatSpeed(playback.shownSpeed))")
-            .speedLock(playback.speedLocked)
-            if playback.canStartPip {
-                GlassIconButton(symbol: "pip.enter", label: "Picture in Picture") { playback.startPip() }
-            }
-            GlassIconButton(symbol: bookmarked ? "bookmark.fill" : "bookmark",
-                            label: bookmarked ? "Bookmarked. Remove bookmark" : "Bookmark") {
-                touches += 1
-                playback.toggleBookmark()
-            }
-            GlassIconButton(symbol: played ? "checkmark.circle.fill" : "circle",
-                            label: played ? "Watched. Mark as unwatched" : "Mark as watched") {
-                touches += 1
-                app.setPlayed(video, !played)
-            }
-        }
-        .foregroundStyle(.white)
+        LongVideoButtons(video: video, fullscreen: true, creatorVideos: showCreatorVideos) { touches += 1 }
     }
 
     private func setShown(_ shown: Bool) {
@@ -973,14 +900,16 @@ struct LongVideoPlayer: View {
                     } else {
                         Spacer()
                     }
-                    if !fullscreen {
-                        control("Full Screen", symbol: "arrow.up.left.and.arrow.down.right",
+                    // Full screen, or out of it, at the bottom right.
+                    if (fullscreen && camera == nil) || (!fullscreen && showsFullscreenButton) {
+                        control(fullscreen ? "Exit Full Screen" : "Full Screen",
+                                symbol: fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                 font: .system(size: 18, weight: .medium), action: toggleFullscreen)
                     }
                 }
                 .font(.caption.weight(.medium))
                 .padding(.leading, fullscreen ? 24 : 12)
-                .padding(.trailing, fullscreen ? 16 : 4)
+                .padding(.trailing, fullscreen || showsFullscreenButton ? (fullscreen ? 16 : 4) : 12)
             }
         }
         .foregroundStyle(.white)
@@ -1156,5 +1085,15 @@ enum OrientationLock {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         MainActor.assumeIsolated { OrientationLock.mask(for: window) }
+    }
+}
+
+extension LongVideoPlayer {
+    /// The front camera's frame when the system reports one inside this view (iPhone Duo's outer display), else nil.
+    static func cameraFrame(_ geo: GeometryProxy) -> CGRect? {
+        guard #available(iOS 27.1, *),
+              let region = geo.reservedRegions(kind: .occlusion).first(where: \.isActive),
+              CGRect(origin: .zero, size: geo.size).intersects(region.frame) else { return nil }
+        return region.frame
     }
 }

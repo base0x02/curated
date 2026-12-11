@@ -26,7 +26,7 @@ struct MixTile: View {
 
     var body: some View {
         let onFill = Color(nsColor: .windowBackgroundColor)
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         // Sized to fit two across the sidebar at its narrowest.
         HStack(spacing: 7) {
             Image(systemName: symbol)
@@ -50,7 +50,12 @@ struct MixTile: View {
         .onTapGesture {
             if let hold, NSEvent.modifierFlags.contains(.option) { hold() } else { action() }
         }
-        .onLongPressGesture(minimumDuration: 0.45) { hold?() } onPressingChanged: { pressing = $0 }
+        .onLongPressGesture(minimumDuration: 0.45) {
+            guard let hold else { return }
+            // A tap from a Force Touch trackpad, as the hold takes.
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+            hold()
+        } onPressingChanged: { pressing = $0 }
         .help(hold == nil ? title : "\(title) · hold or Option-click to pick categories")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -73,16 +78,18 @@ struct SavedButton: View {
     let onPick: ([Video], Int) -> Void
     @State private var showList = false
 
+    /// A pill with the icon and how many, at the end of the sidebar's Watch heading; filled while its list is playing.
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         Button { showList = true } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(selected ? Color.white : Color.accentColor)
-                .frame(width: 40, height: 40)
-                .background { if selected { shape.fill(Color.accentColor) } }
-                .squareGlass(shape)
-                .contentShape(shape)
+            HStack(spacing: 4) {
+                Image(systemName: symbol).font(.caption.weight(.semibold))
+                Text("\(videos.count)").font(.caption.weight(.semibold)).monospacedDigit()
+            }
+            .foregroundStyle(selected ? Color.white : Color.accentColor)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 22)
+            .background(selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .help("\(title) · \(videos.count)")
@@ -98,16 +105,6 @@ struct SavedButton: View {
     }
 }
 
-private extension View {
-    @ViewBuilder func squareGlass(_ shape: RoundedRectangle) -> some View {
-        if #available(macOS 26, *) {
-            glassEffect(.regular.interactive(), in: shape)
-        } else {
-            background(.quaternary.opacity(0.6), in: shape)
-        }
-    }
-}
-
 /// A command in a saved list's ⋯ menu.
 struct SavedListAction: Identifiable {
     let title: String
@@ -119,8 +116,8 @@ struct SavedListAction: Identifiable {
 
 /// The videos in Watch Later or Bookmarks, in a popover only as tall as its rows (up to 460pt, then it scrolls).
 private struct SavedList: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Playback.self) private var playback
+    private var model: AppModel { .shared }
+    private var playback: Playback { .shared }
     let title: String
     let videos: [Video]
     var actions: [SavedListAction] = []
@@ -199,7 +196,7 @@ enum MixPick: Hashable {
 /// turns blue and the card's unplayed count shows as a badge. The cards with something unplayed start on. As on the
 /// phones.
 struct MixPicker: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     let pick: MixPick
     let form: VideoForm
     let onStart: (Set<String>) -> Void

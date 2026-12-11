@@ -292,3 +292,38 @@ The iPhone companion, caught up with the Android app (version in step with the M
 ## 2026-11-26 · See Less / Snooze always in Settings
 
 - See Less / Snooze is always in Settings → Sync once paired, instead of only after a sync with Curated 2.4 on the Mac. Until then it says to sync, and choices made wait for a Mac that understands them
+
+## 2026-11-27 · Christmas icon
+
+- Curated has a Christmas app icon for the holidays, matching the Mac (2.4 build 43)
+
+## 2026-11-27 · Snowier Christmas icon
+
+- The Christmas icon has falling snow, matching the Mac (2.4 build 44)
+
+## 2026-11-29 · Long videos: lock screen skips, steadier picture in picture
+
+- On the lock screen and in Control Center, long videos skip 10 seconds back and ahead; short videos keep next and previous
+- Leaving the app while picture in picture starts no longer pauses the video
+- The long-video player's full screen button sits at the bottom right, and the same button exits full screen; on iPad it stays beside Share under the video
+
+## 2026-11-29 · Cleanup: steadier sync, tidier code
+
+- Watched history no longer grows forever: marks for videos your Mac stopped listing over 180 days ago are forgotten, as on the Mac
+- Two devices changing the same video in the same second now always settle on the same answer
+- A save that fails is written to diagnostics.log
+- Rounded corners follow one shared set of sizes; Curated now needs iOS 26 (2.4 build 51)
+
+## 2026-11-29 · iPhone Duo, pills and new player controls
+
+- iPhone Duo, following Apple's guidelines: Curated's own long-video player on both displays; toolbars down the side with titled, grouped items and the system overflow menu; the fold and camera read from the system rather than guessed; Close and Cancel are the system's buttons. Folded sideways, a long video plays full screen with its button just above the camera
+- Short videos' buttons over the player are speed, autoplay and bookmark, with the rest (queue, Time Limit, clear mode, Watch Later, watched, Share, picture in picture) under More, on iPhone, iPad and iPhone Duo
+- Long videos use the same autoplay glyph as short ones. Upright on a phone, their playback controls sit under the video, above the title. Full screen's buttons are speed, autoplay, picture in picture, bookmark, watched and Creator's Videos, which goes to the creator's grid
+- On iPad (and iPhone Duo unfolded sideways) the queue is on the right, as on the Mac, with its button at the right of the top bar; Back to a creator's videos is an arrow at the left. Long videos have speed, autoplay, picture in picture and bookmark in the top bar
+- Watch Later and Bookmarks are pills with their counts in the Watch header; the Short/Long switch shows just the marks
+- Home's + and the category cards' own mix buttons are gone: Add Creator is in Settings → Sync, and a category's mix is a long press on Automix or Top (2.4 build 67)
+
+## 2026-12-05 · Share a long video's YouTube link
+
+- Share on a long video now asks: YouTube link or the video file. The video file opens the system share sheet as before
+- YouTube link opens Curated's own sheet, which copies the link straight away. Start at copies it again with YouTube's &t=, so it opens from where you are (or where you left off)

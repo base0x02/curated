@@ -110,6 +110,8 @@ private let thumbnailCache = NSCache<NSURL, UIImage>()
 /// A frame from half a second in, like the Mac's thumbnails.
 struct ThumbnailView: View {
     let url: URL
+    /// Fill the space (cropping), as the video does when it fills the screen.
+    var fill = false
     @State private var image: UIImage?
 
     var body: some View {
@@ -139,13 +141,15 @@ struct ThumbnailView: View {
 /// A video's first frame at full-screen size: what slides in during a swipe, and covers the player until it draws.
 struct VideoStill: View {
     let url: URL
+    /// Fill the space (cropping), as the video does when it fills the screen.
+    var fill = false
     @State private var image: UIImage?
 
     var body: some View {
         ZStack {
             Color.black
             if let image {
-                Image(uiImage: image).resizable().scaledToFit()
+                Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
             }
         }
         .task(id: url) { image = await Self.load(url) }
@@ -185,11 +189,11 @@ struct VideoRow: View {
         HStack(alignment: .top, spacing: 12) {
             ThumbnailView(url: app.store.videoFile(video))
                 .frame(width: 54, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 .opacity(played && !isCurrent ? 0.45 : 1)
                 .overlay {
                     if isCurrent {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2)
+                        RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2)
                         Image(systemName: "play.fill").foregroundStyle(.white).shadow(radius: 3)
                     }
                 }
@@ -344,18 +348,6 @@ final class PlayerLayerView: UIView {
     }
 }
 
-extension View {
-    /// Liquid Glass on iOS 26 and later, a material everywhere else.
-    @ViewBuilder
-    func glassBackground<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
-        if #available(iOS 26, *) {
-            self.glassEffect(interactive ? Glass.regular.tint(tint).interactive() : Glass.regular.tint(tint), in: shape)
-        } else {
-            self.background(tint.map { AnyShapeStyle($0.opacity(0.8)) } ?? AnyShapeStyle(.ultraThinMaterial), in: shape)
-        }
-    }
-}
-
 /// The short-video progress bar, which scrubs like TikTok's: touch it and slide along, and the video pauses and follows
 /// the finger, the bar thickens and the time shows above it. Playback picks up again on release if it was playing.
 struct ScrubBar: View {
@@ -405,7 +397,7 @@ struct ScrubBar: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: Radius.small))
                     .offset(y: -40)
                     .allowsHitTesting(false)
             }

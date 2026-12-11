@@ -8,7 +8,7 @@ import SwiftUI
 /// flicked, the neighbor finishes sliding in and plays; otherwise the tape springs back. A mouse wheel moves one
 /// video per notch.
 struct VideoTape: View {
-    @Environment(Playback.self) private var playback
+    private var playback: Playback { .shared }
     /// Crops the video to fill the player, as on the phones (Phone view), instead of fitting it.
     var fill = false
     /// Off while something covers the tape (the phone's Up Next sheet).

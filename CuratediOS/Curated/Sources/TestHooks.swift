@@ -7,6 +7,7 @@ import UIKit
 ///   CURATED_TEST_PAIR=host:port:code    pair with a (test) Mac and sync on launch
 ///   -muteCurated                        play videos without sound
 ///   -curatedLong                        start on the long-video Home
+///   -curatedPlayLong [-curatedFullscreen] open the first long creator's first video, paused, in the player (full screen)
 ///   -curatedSwitchLong                  switch to long videos 3 seconds after launch, as the top bar's mark does
 ///   -curatedPicker automix|top|...      open that mix's category picker (CuratedApp)
 ///   -curatedHome                        start on Home instead of in Automix (CuratedApp)

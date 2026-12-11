@@ -13,7 +13,6 @@ struct Store {
     private var pairingFile: URL { root.appendingPathComponent("pairing.json") }
     private var watchLaterFile: URL { root.appendingPathComponent("watchlater.json") }
     private var bookmarksFile: URL { root.appendingPathComponent("bookmarks.json") }
-    /// Where each long video was left off, in seconds. Kept on this device only.
     /// Before positions synced: `{videoID: seconds}`. Only read, to carry them over into `positionMarksFile`.
     private var positionsFile: URL { root.appendingPathComponent("positions.json") }
     private var positionMarksFile: URL { root.appendingPathComponent("positionmarks.json") }
@@ -23,7 +22,7 @@ struct Store {
     var pendingFollowsFile: URL { root.appendingPathComponent("pendingfollows.json") }
 
     func loadPendingFollows() -> [PendingFollow] {
-        (try? Data(contentsOf: pendingFollowsFile)).flatMap { try? JSONDecoder.curated.decode([PendingFollow].self, from: $0) } ?? []
+        read([PendingFollow].self, from: pendingFollowsFile) ?? []
     }
 
     func savePendingFollows(_ follows: [PendingFollow]) {
@@ -36,7 +35,7 @@ struct Store {
     var creatorFormFile: URL { root.appendingPathComponent("creatorform.json") }
 
     func loadPendingCreators() -> [PendingCreator] {
-        (try? Data(contentsOf: pendingCreatorsFile)).flatMap { try? JSONDecoder.curated.decode([PendingCreator].self, from: $0) } ?? []
+        read([PendingCreator].self, from: pendingCreatorsFile) ?? []
     }
 
     func savePendingCreators(_ creators: [PendingCreator]) {
@@ -47,7 +46,7 @@ struct Store {
     var pendingRulesFile: URL { root.appendingPathComponent("pendingrules.json") }
 
     func loadPendingRules() -> [PendingRule] {
-        (try? Data(contentsOf: pendingRulesFile)).flatMap { try? JSONDecoder.curated.decode([PendingRule].self, from: $0) } ?? []
+        read([PendingRule].self, from: pendingRulesFile) ?? []
     }
 
     func savePendingRules(_ rules: [PendingRule]) {
@@ -58,7 +57,18 @@ struct Store {
     private static let writer = DispatchQueue(label: "local.curated.store", qos: .utility)
 
     private func write<T: Encodable>(_ value: T, to file: URL, with encoder: JSONEncoder) {
-        Self.writer.async { try? encoder.encode(value).write(to: file, options: .atomic) }
+        Self.writer.async {
+            do {
+                try encoder.encode(value).write(to: file, options: .atomic)
+            } catch {
+                Diagnostics.log("Couldn't save \(file.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// A JSON file's contents, or nil if it's missing or unreadable.
+    private func read<T: Decodable>(_ type: T.Type, from file: URL, with decoder: JSONDecoder = .curated) -> T? {
+        (try? Data(contentsOf: file)).flatMap { try? decoder.decode(type, from: $0) }
     }
 
     init() {
@@ -129,7 +139,7 @@ struct Store {
     }
 
     func loadPlayed() -> [String: PlayedMark] {
-        (try? Data(contentsOf: playedFile)).flatMap { try? JSONDecoder.curated.decode([String: PlayedMark].self, from: $0) } ?? [:]
+        read([String: PlayedMark].self, from: playedFile) ?? [:]
     }
 
     func savePlayed(_ marks: [String: PlayedMark]) {
@@ -137,7 +147,7 @@ struct Store {
     }
 
     func loadWatchLater() -> [String: WatchLaterMark] {
-        (try? Data(contentsOf: watchLaterFile)).flatMap { try? JSONDecoder.curated.decode([String: WatchLaterMark].self, from: $0) } ?? [:]
+        read([String: WatchLaterMark].self, from: watchLaterFile) ?? [:]
     }
 
     func saveWatchLater(_ marks: [String: WatchLaterMark]) {
@@ -145,7 +155,7 @@ struct Store {
     }
 
     func loadBookmarks() -> [String: WatchLaterMark] {
-        (try? Data(contentsOf: bookmarksFile)).flatMap { try? JSONDecoder.curated.decode([String: WatchLaterMark].self, from: $0) } ?? [:]
+        read([String: WatchLaterMark].self, from: bookmarksFile) ?? [:]
     }
 
     func saveBookmarks(_ marks: [String: WatchLaterMark]) {
@@ -153,11 +163,9 @@ struct Store {
     }
 
     func loadPositions() -> [String: PositionMark] {
-        if let marks = (try? Data(contentsOf: positionMarksFile)).flatMap({ try? JSONDecoder.curated.decode([String: PositionMark].self, from: $0) }) {
-            return marks
-        }
+        if let marks = read([String: PositionMark].self, from: positionMarksFile) { return marks }
         // These had no dates before they synced. Date them long ago so any newer change wins.
-        let old = (try? Data(contentsOf: positionsFile)).flatMap { try? JSONDecoder().decode([String: Double].self, from: $0) } ?? [:]
+        let old = read([String: Double].self, from: positionsFile, with: JSONDecoder()) ?? [:]
         return old.mapValues { PositionMark(seconds: $0, at: Date(timeIntervalSince1970: 0)) }
     }
 
@@ -166,7 +174,7 @@ struct Store {
     }
 
     func loadNowPlaying() -> NowPlayingMark {
-        (try? Data(contentsOf: nowPlayingFile)).flatMap { try? JSONDecoder.curated.decode(NowPlayingMark.self, from: $0) } ?? .none
+        read(NowPlayingMark.self, from: nowPlayingFile) ?? .none
     }
 
     func saveNowPlaying(_ mark: NowPlayingMark) {
@@ -174,7 +182,7 @@ struct Store {
     }
 
     func loadPlaybackRules() -> PlaybackRules {
-        (try? Data(contentsOf: playbackRulesFile)).flatMap { try? JSONDecoder.curated.decode(PlaybackRules.self, from: $0) } ?? PlaybackRules()
+        read(PlaybackRules.self, from: playbackRulesFile) ?? PlaybackRules()
     }
 
     func savePlaybackRules(_ rules: PlaybackRules) {
@@ -182,7 +190,7 @@ struct Store {
     }
 
     func loadPairing() -> Pairing? {
-        (try? Data(contentsOf: pairingFile)).flatMap { try? JSONDecoder().decode(Pairing.self, from: $0) }
+        read(Pairing.self, from: pairingFile, with: JSONDecoder())
     }
 
     func savePairing(_ pairing: Pairing?) {

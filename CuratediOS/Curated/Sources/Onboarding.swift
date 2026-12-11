@@ -191,7 +191,7 @@ struct OnboardingView: View {
                     .focused($addressFocused)
                     .padding(.horizontal, 14)
                     .frame(height: 46)
-                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                     .accessibilityIdentifier("addressField")
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -496,9 +496,9 @@ struct CodeBoxes: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .background(.primary.opacity(digit.isEmpty ? 0.05 : 0.09),
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                                 .stroke(active ? Color.curatedBlue : .primary.opacity(0.12), lineWidth: active ? 2 : 1)
                         }
                         .scaleEffect(digit.isEmpty ? 1 : 1.04)
@@ -525,21 +525,11 @@ struct Shake: GeometryEffect {
 }
 
 extension View {
-    /// Liquid Glass on iOS 26, a thin material before that.
-    @ViewBuilder func glassCard() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-        if #available(iOS 26, *) {
-            glassEffect(.regular, in: shape)
-        } else {
-            background(.ultraThinMaterial, in: shape)
-        }
+    func glassCard() -> some View {
+        glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
     }
 
-    @ViewBuilder func glassCircle() -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular, in: Circle())
-        } else {
-            background(.ultraThinMaterial, in: Circle())
-        }
+    func glassCircle() -> some View {
+        glassEffect(.regular, in: Circle())
     }
 }

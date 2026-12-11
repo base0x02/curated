@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings → Downloads → Suggested Short Videos: a card for each platform with its switch, how many to keep, and
 /// how the last look at its feed went (with a way to sign in when that's what's wrong).
 struct SuggestedSettingsCards: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -25,7 +25,7 @@ struct SuggestedSettingsCards: View {
 }
 
 private struct SuggestedPlatformCard: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     let platform: Platform
 
     var body: some View {
@@ -92,7 +92,7 @@ private struct SuggestedPlatformCard: View {
 
 /// Adding a suggested creator to the regular list, in a category.
 struct FollowSuggestedSheet: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     @Environment(\.dismiss) private var dismiss
     let creator: Creator
     @State private var category: UUID?
@@ -136,7 +136,7 @@ extension View {
 }
 
 private struct SuggestedPrompts: ViewModifier {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
 
     func body(content: Content) -> some View {
         @Bindable var model = model

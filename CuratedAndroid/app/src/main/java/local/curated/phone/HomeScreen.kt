@@ -102,6 +102,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -181,11 +183,6 @@ fun HomeScreen(open: (Screen) -> Unit, mixButtonsInBar: Boolean = false) {
                                     ) { startMix(PlaybackMode.Automix(null, VideoForm.LONG)) }
                                 }
                             }
-                            if (state.pairing != null) {
-                                IconButton(onClick = { state.addingCreator = true }, Modifier.size(button)) {
-                                    Icon(Icons.Filled.Add, contentDescription = "Add Creator", Modifier.size(24.dp * zoom))
-                                }
-                            }
                             // Shows the other Home's mark: the long-video logo on the short Home, and the other way round.
                             val other = if (state.form == VideoForm.SHORT) VideoForm.LONG else VideoForm.SHORT
                             IconButton(onClick = { state.form = other }, Modifier.size(button)) {
@@ -254,6 +251,29 @@ fun HomeScreen(open: (Screen) -> Unit, mixButtonsInBar: Boolean = false) {
                 null -> {}
             }
             LazyColumn(Modifier.padding(padding)) {
+                // Watch Later and Bookmarks as pills at the end of the Watch heading, as on the Mac and iPhone, rather
+                // than a row of their own; each while something is saved. (With the mixes in the bar, only the pills.)
+                val laterCount = state.watchLaterVideos(form).size
+                val bookmarkCount = state.bookmarkedVideos(form).size
+                if (!mixButtonsInBar || laterCount > 0 || bookmarkCount > 0) item(key = "watch-header-$form") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!mixButtonsInBar) {
+                            Text("WATCH", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (laterCount > 0) {
+                            SavedButton(ImageVector.vectorResource(R.drawable.ic_watch_later), "Watch Later", laterCount, PlaybackMode.WatchLater(form), open)
+                        }
+                        if (bookmarkCount > 0) {
+                            SavedButton(Icons.Filled.Bookmark, "Bookmarks", bookmarkCount, PlaybackMode.Bookmarks(form), open)
+                        }
+                    }
+                }
                 if (!mixButtonsInBar) item(key = "tiles-$form") {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -285,26 +305,6 @@ fun HomeScreen(open: (Screen) -> Unit, mixButtonsInBar: Boolean = false) {
                         }
                     }
                 }
-                // Watch Later and Bookmarks as small icon buttons on the right, each while something is saved. A fixed
-                // width, so one alone looks the same as the pair.
-                val laterCount = state.watchLaterVideos(form).size
-                val bookmarkCount = state.bookmarkedVideos(form).size
-                if (laterCount > 0 || bookmarkCount > 0) {
-                    item(key = "saved-$form") {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                        ) {
-                            if (laterCount > 0) {
-                                SavedButton(ImageVector.vectorResource(R.drawable.ic_watch_later), "Watch Later", laterCount, PlaybackMode.WatchLater(form), open)
-                            }
-                            if (bookmarkCount > 0) {
-                                SavedButton(Icons.Filled.Bookmark, "Bookmarks", bookmarkCount, PlaybackMode.Bookmarks(form), open)
-                            }
-                        }
-                    }
-                }
-
                 item { SectionHeader("Creators", 0) }
                 // The Mac lists its long-video creators even before any of their videos are downloaded here.
                 if (form == VideoForm.LONG && state.longLibraries.all { it.videos.isEmpty() }) {
@@ -357,10 +357,11 @@ private fun BarMixButton(
     icon: ImageVector, tint: Color, title: String, size: Dp, zoom: Float, on: Boolean, onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     Box(
         Modifier.size(size).padding(4.dp * zoom).clip(CircleShape)
             .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .combinedClickable(onLongClick = onLongClick, onClick = { if (!on) onClick() })
+            .combinedClickable(onLongClick = onLongClick?.let { hold -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); hold() } }, onClick = { if (!on) onClick() })
             .semantics { contentDescription = if (on) "$title, playing" else title },
         contentAlignment = Alignment.Center,
     ) {
@@ -376,10 +377,12 @@ private fun WatchTile(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(20.dp)
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier
             .frosted(shape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            // A buzz as the hold takes, before the card picker opens.
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { hold -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); hold() } })
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -512,21 +515,23 @@ private fun PickerToggle(name: String, glyph: ImageVector?, on: Boolean, count: 
 private val PickerBlue = Color(0xFF0A84FF)
 
 /**
- * Watch Later or Bookmarks: a frosted button with just its icon (its name and count are for TalkBack), always the
- * same size. Tapping it springs a popup list of its videos out of the button; picking one plays the list from
- * there.
+ * Watch Later or Bookmarks: a small frosted pill with its icon and how many, at the end of the Watch heading. Tapping
+ * it springs a popup list of its videos out of the pill; picking one plays the list from there.
  */
 @Composable
 private fun SavedButton(icon: ImageVector, title: String, count: Int, mode: PlaybackMode, open: (Screen) -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(50)
     var showList by remember { mutableStateOf(false) }
     Box {
-        Box(
-            Modifier.size(width = 52.dp, height = 52.dp).frosted(shape).clickable(onClickLabel = "Show") { showList = true }
-                .semantics(mergeDescendants = true) { contentDescription = "$title, $count" },
-            contentAlignment = Alignment.Center,
+        Row(
+            Modifier.heightIn(min = 32.dp).frosted(shape).clickable(onClickLabel = "Show") { showList = true }
+                .semantics(mergeDescendants = true) { contentDescription = "$title, $count" }
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, tint = Accent, modifier = Modifier.size(28.dp))
+            Icon(icon, null, tint = Accent, modifier = Modifier.size(16.dp))
+            Text("$count", color = Accent, style = MaterialTheme.typography.labelLarge)
         }
         if (showList) SavedListPopup(title, mode, open) { showList = false }
     }
@@ -681,22 +686,7 @@ private fun CreatorCard(
                     Icon(Icons.Filled.Shuffle, contentDescription = "Vine Automix", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                 }
             }
-            if (category != null) {
-                val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                if (form == VideoForm.LONG) {
-                    IconButton(onClick = { open(Screen.Latest(category)) }) {
-                        Icon(Icons.Filled.Schedule, contentDescription = "$title Latest", tint = tint)
-                    }
-                }
-                IconButton(onClick = { startMix(PlaybackMode.Automix(category, form)) }) {
-                    Icon(Icons.Filled.Shuffle, contentDescription = "$title Automix", tint = tint)
-                }
-                if (form == VideoForm.SHORT) {
-                    IconButton(onClick = { startMix(PlaybackMode.Top(category)) }) {
-                        Icon(Icons.Filled.StarBorder, contentDescription = "$title Top ${PlaybackMode.TOP_COUNT_CATEGORY}", tint = tint)
-                    }
-                }
-            }
+            // A category's own mixes come from holding the Automix or Top tile and picking its card.
         }
         if (expanded) {
             // Most unplayed first, then (when shown) the caught-up ones alphabetically. An empty card has only

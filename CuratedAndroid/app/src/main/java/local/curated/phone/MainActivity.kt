@@ -343,7 +343,7 @@ fun CuratedRoot(stack: SnapshotStateList<Screen>, fold: FoldingFeature?) {
     val unfolded = state.foldable && config.smallestScreenWidthDp >= 600
     val turnedLong = config.screenWidthDp > config.screenHeightDp && state.form == VideoForm.LONG &&
         playback.current?.form == VideoForm.LONG && !state.allowsLandscape(VideoForm.LONG, unfolded) && !playback.portraitHeld &&
-        stack.last() != Screen.Settings && state.olderVideos == null && !state.addingCreator
+        stack.last() != Screen.Settings && state.olderVideos == null && !state.addingCreator && !state.takingBreaks
     LaunchedEffect(turnedLong) {
         if (turnedLong && !playback.fullscreen) {
             playback.fullscreenFromTurn = true
@@ -404,6 +404,10 @@ fun CuratedRoot(stack: SnapshotStateList<Screen>, fold: FoldingFeature?) {
         }
         if (appState.addingCreator) {
             AddCreatorScreen { appState.addingCreator = false }
+            return@BoxWithConstraints
+        }
+        if (appState.takingBreaks) {
+            CreatorBreaksScreen { appState.takingBreaks = false }
             return@BoxWithConstraints
         }
         // Settings has the whole window, whatever's playing, and lays itself out for its shape.

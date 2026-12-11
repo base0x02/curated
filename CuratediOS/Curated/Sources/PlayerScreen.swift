@@ -17,11 +17,17 @@ struct PlayerScreen: View {
     @State private var verticalBars = false
     /// How far the video has been dragged up (negative) or down; the controls follow it.
     @State private var dragOffset: CGFloat = 0
-    /// iPhone Duo partly folded (its hinge partly open).
-    @State private var halfFolded = false
     /// In clear mode, whether a tap has brought the controls up, and touches since (each keeps them up 3 more seconds).
     @State private var revealed = false
     @State private var touches = 0
+    /// The screen is wider than tall.
+    @State private var wide = false
+
+    /// iPhone Duo's outer display turned sideways (the toolbar down the side): a long video plays full screen
+    /// (duoLongBody); a short one keeps the usual player, its video fitted to the screen rather than filling it.
+    private var duoLandscape: Bool { verticalBars && wide && !sideways }
+    /// A long video full screen there, with no toolbar.
+    private var duoLongFullscreen: Bool { duoLandscape && longVideo != nil }
 
     private var build: (() -> [Video])? {
         if mode.creatorUsername != nil { return nil }
@@ -54,12 +60,16 @@ struct PlayerScreen: View {
     var body: some View {
         @Bindable var router = router
         return Group {
-            if let video = longVideo { if sideways { sidewaysLongBody(video) } else { longBody(video) } } else { shortBody }
+            if let video = longVideo {
+                if sideways { sidewaysLongBody(video) } else if duoLandscape { duoLongBody(video) } else { longBody(video) }
+            } else {
+                shortBody
+            }
         }
-        .toolbar(verticalBars ? .visible : .hidden, for: .navigationBar)
-        .modifier(SideToolbar(enabled: verticalBars, showQueue: { router.queueShown = true }) { sideMixItems })
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { wide = $0 }
+        .toolbar(verticalBars && !duoLongFullscreen ? .visible : .hidden, for: .navigationBar)
+        .modifier(SideToolbar(enabled: verticalBars && !duoLongFullscreen, showQueue: { router.queueShown = true }) { sideMixItems })
         .modifier(VerticalBarsReader(vertical: $verticalBars))
-        .background { HingeReader(halfOpen: $halfFolded) }
         // Dark glass for the toolbar down the side, which UIKit draws from the window's light/dark setting.
         .background { if verticalBars { DarkWindow() } }
         .persistentSystemOverlays(.hidden)
@@ -88,9 +98,9 @@ struct PlayerScreen: View {
         }
     }
 
-    /// A long video: the top bar, the video in Apple's player (its controls skip 10 seconds, scrub and go full
-    /// screen), then the title, description and the video's own buttons. iPhone Duo partly folded and upright: the
-    /// top bar and video above the fold, the rest below it.
+    /// A long video: the top bar, the video in our own player (its controls skip 10 seconds, scrub and go full
+    /// screen), then the title, description and the video's own buttons. iPhone Duo partly folded with the fold across
+    /// the screen: the picture fills everything above the fold; the top bar, playback controls and the rest go below it.
     private func longBody(_ video: Video) -> some View {
         let sunshine = playback.finished && playback.endsInSunshine
         return ZStack {
@@ -99,14 +109,12 @@ struct PlayerScreen: View {
             if sunshine { FinishedCard() }
             GeometryReader { geo in
                 let insets = geo.safeAreaInsets
-                // UIHinge doesn't say where the hinge is: it's taken to cross the middle of the window.
-                let fold = (insets.top + geo.size.height + insets.bottom) / 2 - insets.top
-                if halfFolded && geo.size.height > geo.size.width {
+                if let fold = Self.acrossFold(geo) {
                     VStack(spacing: 0) {
-                        // The whole top half, up under the status bar, as big as full screen makes it.
-                        longPlayer(showsControls: false)
+                        // Everything above the fold, up under the status bar, as big as full screen makes it.
+                        longSurface
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .frame(height: max(0, insets.top + fold - Self.creaseMargin))
+                            .frame(height: max(0, insets.top + fold.minY))
                             .padding(.top, -insets.top)
                         // Below the fold: the top bar, then at the bottom the playback controls and the description.
                         VStack(spacing: 0) {
@@ -117,41 +125,63 @@ struct PlayerScreen: View {
                                 bottomPanel(video, tabletop: true)
                             }
                         }
-                        .padding(.top, Self.creaseMargin)
+                        .padding(.top, fold.height)
                     }
                 } else {
+                    // The video, its playback controls under it, then the title and description, together in the
+                    // middle of the screen.
                     VStack(spacing: 0) {
                         topBar
                         Spacer(minLength: 0)
-                        // An iPhone upright: our own player, whose full screen is held sideways (LongFullscreen);
-                        // elsewhere (iPad, iPhone Duo's inner display) the stock one.
-                        if let enterLongFullscreen {
-                            LongVideoPlayer(fullscreen: false, toggleFullscreen: enterLongFullscreen.callAsFunction)
-                                .aspectRatio(playback.videoAspect ?? 16 / 9, contentMode: .fit)
-                                .opacity(sunshine ? 0 : 1)
-                        } else {
-                            longPlayer()
+                        // Our own player, whose full screen is held sideways on an iPhone (LongFullscreen).
+                        LongVideoPlayer(fullscreen: false, controlsBelow: true) { enterLongFullscreen?() }
+                            .aspectRatio(playback.videoAspect ?? 16 / 9, contentMode: .fit)
+                            .opacity(sunshine ? 0 : 1)
+                        if !sunshine {
+                            transport(video)
+                                .padding(.top, 12)
+                            bottomPanel(video, tabletop: true)
                         }
                         Spacer(minLength: 0)
-                        if !sunshine { bottomPanel(video) }
                     }
                 }
             }
         }
-        .animation(.snappy, value: halfFolded)
     }
 
-    /// Room kept clear either side of the fold, where the screen bends.
-    private static let creaseMargin: CGFloat = 12
+    /// Where the fold crosses the screen, with the room the system asks to keep either side of it, while iPhone Duo is
+    /// partly folded with its fold running across (wider than tall). Nil otherwise, and before iOS 27.1. (Apple's
+    /// ArrangementView was tried here: its split gives the video only part of the top half and keeps its controls on
+    /// it, where this fills the top half with the picture and puts the controls at the bottom.)
+    private static func acrossFold(_ geo: GeometryProxy) -> CGRect? {
+        guard #available(iOS 27.1, *),
+              let region = geo.reservedRegions(kind: .division).first(where: \.isActive),
+              region.frame.width > region.frame.height else { return nil }
+        return CGRect(x: region.frame.minX, y: region.frame.minY - region.margins.top,
+                      width: region.frame.width, height: region.frame.height + region.margins.top + region.margins.bottom)
+    }
 
-    private func longPlayer(showsControls: Bool = true) -> some View {
-        StockPlayerView(playback: playback, showsControls: showsControls)
+    /// Above the fold of a partly folded iPhone Duo: just the picture, since its controls are below the fold.
+    private var longSurface: some View {
+        VideoSurface(playback: playback)
             .aspectRatio(playback.videoAspect ?? 16 / 9, contentMode: .fit)
             .overlay {
                 if playback.finished && !playback.endsInSunshine { FinishedCard() }
                 if playback.awaitingNext, let next = playback.upNext { UpNextCard(next: next) }
             }
             .opacity(playback.finished && playback.endsInSunshine ? 0 : 1)
+    }
+
+    /// iPhone Duo's outer display sideways, a long video: full screen in our own player, nothing else on screen. Its
+    /// full screen button (just above the camera) goes back.
+    private func duoLongBody(_ video: Video) -> some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            LongVideoPlayer(fullscreen: true) { dismiss() }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+        }
+        .statusBarHidden()
     }
 
     private var shortBody: some View {
@@ -162,9 +192,10 @@ struct PlayerScreen: View {
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
             }
-            // Beside a toolbar down the side (iPhone Duo's, or the sideways pane's buttons), the video keeps to the
-            // left and leaves the room on the right to them.
-            SwipeableVideo(dragOffset: $dragOffset, enabled: isLoaded, leading: verticalBars || sideways,
+            // Beside the sideways pane's buttons the video keeps to the left and leaves the room on the right to them.
+            // With iPhone Duo's toolbar down the side, it fills the whole screen, running under that strip (Apple allows
+            // full-width immersive views when nothing important sits under the status bar or camera).
+            SwipeableVideo(dragOffset: $dragOffset, enabled: isLoaded, leading: sideways, fills: verticalBars && !wide,
                            onTap: controlsShown ? nil : { revealed = true })
                 .ignoresSafeArea()
 
@@ -299,39 +330,38 @@ struct PlayerScreen: View {
         .overlay(alignment: .trailing) { if !sunshine { sideColumn(video) } }
     }
 
-    /// The buttons down the right edge: the mix's own (autoplay for long videos, Time Limit for Automix), then the
-    /// video's: autoplay (short videos; played for long ones, whose played toggle isn't in the tray), speed, Watch
-    /// Later, bookmark and share.
+    /// The buttons down the right edge. Short videos: speed, autoplay, bookmark and More. Long ones: autoplay, played
+    /// (its toggle isn't in the tray), speed, Watch Later, bookmark and share.
     private func sideColumn(_ video: Video) -> some View {
         VStack(spacing: 12) {
+            if video.isLong { longSideButtons(video) } else { ShortVideoButtons(video: video) }
+        }
+        // Out into the margin the system keeps down the right, as far as the Dynamic Island allows.
+        .padding(.trailing, sideColumnInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .ignoresSafeArea(edges: .trailing)
+    }
+
+    @ViewBuilder private func longSideButtons(_ video: Video) -> some View {
             mixButtons
-            if video.isLong {
-                let played = app.isPlayed(video)
-                GlassIconButton(symbol: played ? "checkmark.circle.fill" : "circle",
-                                label: played ? "Watched. Mark as unwatched" : "Mark as watched") {
-                    app.setPlayed(video, !played)
-                }
-            } else {
-                ShortAutoplayButton()
+            let played = app.isPlayed(video)
+            GlassIconButton(symbol: played ? "checkmark.circle.fill" : "circle",
+                            label: played ? "Watched. Mark as unwatched" : "Mark as watched") {
+                app.setPlayed(video, !played)
             }
-            Button { playback.cycleSpeed() } label: {
-                Text(formatSpeed(playback.shownSpeed))
-                    .font(.footnote.weight(.semibold))
-                    .monospacedDigit()
+            SpeedCycleButton()
+            WatchLaterControl(video: video) { symbol in
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(width: 40, height: 40)
                     .glassBackground(in: Circle(), interactive: true)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Playback speed \(formatSpeed(playback.shownSpeed))")
-            .speedLock(playback.speedLocked)
-            GlassIconButton(symbol: "arrowshape.bounce.forward", label: "Watch Later") { playback.saveForLater() }
-                .disabled(playback.finished)
             let bookmarked = app.isBookmarked(video)
             GlassIconButton(symbol: bookmarked ? "bookmark.fill" : "bookmark", label: bookmarked ? "Bookmarked. Remove bookmark" : "Bookmark") {
                 playback.toggleBookmark()
             }
-            ShareLink(item: app.store.videoFile(video)) {
+            VideoShareControl(video: video) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
@@ -340,11 +370,6 @@ struct PlayerScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Share")
-        }
-        // Out into the margin the system keeps down the right, as far as the Dynamic Island allows.
-        .padding(.trailing, sideColumnInset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-        .ignoresSafeArea(edges: .trailing)
     }
 
     // MARK: Top
@@ -373,30 +398,17 @@ struct PlayerScreen: View {
                 .accessibilityElement(children: .combine)
                 .modifier(TimeLimitAction(enabled: canTimeLimit, timeLimited: isTimeLimited, minutes: app.timeLimitMinutes, action: toggleTimeLimit))
                 Spacer()
-                // One column of same-size buttons down the right: Queue (long-press for Time Limit in Automix),
-                // autoplay, clear mode (short videos), picture in picture.
-                if !verticalBars {
+                // Long videos: one column of same-size buttons down the right: Queue (long-press for Time Limit in
+                // Automix), autoplay, picture in picture. (Short videos have theirs midway down the right edge, and
+                // sideways the queue and picture in picture are in the tray.)
+                if !verticalBars && !sideways && mode.form == .long {
                     VStack(spacing: 10) {
-                        // Sideways, the queue and picture in picture are in the tray, and autoplay is down the side.
-                        if !sideways {
-                            GlassIconButton(symbol: "list.bullet", label: "Queue",
-                                            longPress: canTimeLimit ? toggleTimeLimit : nil) { router.queueShown = true }
-                                .disabled(!isLoaded || playback.queue.isEmpty)
-                                .modifier(TimeLimitAction(enabled: canTimeLimit, timeLimited: isTimeLimited, minutes: app.timeLimitMinutes, action: toggleTimeLimit))
-                        }
-                        if mode.form == .short && !sideways { ShortAutoplayButton() }
-                        // Long videos: play the next one when a video ends, or not. Filled while it's on.
-                        // Sideways, these head the column of buttons down the right edge instead.
-                        if !sideways { mixButtons }
-                        // Clear mode: hide everything over the video until it's tapped.
-                        if mode.form == .short && !sideways {
-                            GlassIconButton(symbol: playback.clearMode ? "eye.slash.fill" : "eye.slash",
-                                            label: playback.clearMode ? "Clear mode is on. Keep the controls up" : "Clear mode: hide the controls until you tap the video",
-                                            tint: playback.clearMode ? .accentColor : nil) {
-                                playback.clearMode.toggle()
-                            }
-                        }
-                        if playback.canStartPip && !sideways {
+                        GlassIconButton(symbol: "list.bullet", label: "Queue",
+                                        longPress: canTimeLimit ? toggleTimeLimit : nil) { router.queueShown = true }
+                            .disabled(!isLoaded || playback.queue.isEmpty)
+                            .modifier(TimeLimitAction(enabled: canTimeLimit, timeLimited: isTimeLimited, minutes: app.timeLimitMinutes, action: toggleTimeLimit))
+                        mixButtons
+                        if playback.canStartPip {
                             GlassIconButton(symbol: "pip.enter", label: "Picture in Picture") { playback.startPip() }
                         }
                     }
@@ -420,15 +432,9 @@ struct PlayerScreen: View {
         .background(LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
     }
 
-    /// Long videos' autoplay, filled while it's on. (Automix's Time Limit is a long press on the title or the queue button.)
+    /// Long videos' autoplay. (Automix's Time Limit is a long press on the title or the queue button.)
     @ViewBuilder private var mixButtons: some View {
-        if mode.form == .long {
-            GlassIconButton(symbol: "play.square.stack", label: "", tint: app.autoplayLong ? .accentColor : nil) {
-                app.autoplayLong.toggle()
-            }
-            .accessibilityLabel(app.autoplayLong ? "Autoplay is on" : "Autoplay is off")
-            .accessibilityAddTraits(app.autoplayLong ? .isSelected : [])
-        }
+        if mode.form == .long { AutoplayButton(form: .long) }
     }
 
     /// New List or Refresh for the lists, as toolbar items down the side. (Automix's Time Limit is a long press on the
@@ -442,13 +448,8 @@ struct PlayerScreen: View {
                 .disabled(nothingUnplayed && !mode.isBookmarks)
             }
         }
-        if mode.form == .short { ShortAutoplayItem() }
-        if mode.form == .long {
-            Button { app.autoplayLong.toggle() } label: {
-                Label(app.autoplayLong ? "Autoplay is on" : "Autoplay is off",
-                      systemImage: app.autoplayLong ? "play.square.stack.fill" : "play.square.stack")
-            }
-        }
+        // Short videos' autoplay sits with speed and bookmark (SideToolbar).
+        if mode.form == .long { AutoplayItem(form: .long) }
     }
 
     private var title: String {
@@ -475,8 +476,8 @@ struct PlayerScreen: View {
 
     // MARK: Bottom
 
-    /// iPhone Duo partly folded, where the video has no controls of its own: a seek bar with the time either side,
-    /// then back 10 seconds, play or pause, and ahead 10 seconds.
+    /// Under a long video upright (and below the fold of a partly folded iPhone Duo): a seek bar with the time either
+    /// side, then back 10 seconds, play or pause and ahead 10 seconds, with full screen at the right.
     private func transport(_ video: Video) -> some View {
         let length = video.duration ?? 0
         return VStack(spacing: 8) {
@@ -509,6 +510,17 @@ struct PlayerScreen: View {
                 .accessibilityLabel("Ahead 10 seconds")
             }
             .font(.system(size: 28, weight: .medium))
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                if let enterLongFullscreen {
+                    Button { enterLongFullscreen() } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 20, weight: .medium))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Full Screen")
+                }
+            }
             .buttonStyle(.plain)
             .foregroundStyle(.white)
         }
@@ -578,52 +590,24 @@ struct PlayerScreen: View {
         }
     }
 
-    /// Short videos' buttons, in the Mac's order: share, speed, then Watch Later, bookmark and played together in a pill.
-    /// (Queue, autoplay and Time Limit head the column at the top.)
+    /// Short videos' buttons: speed, autoplay and bookmark, then More with the queue (and Time Limit for Automix),
+    /// clear mode and the video's other buttons.
     private func videoButtons(_ video: Video) -> some View {
-        let saved = app.isSavedForLater(video)
-        let bookmarked = app.isBookmarked(video)
-        let played = app.isPlayed(video)
-        return VStack(spacing: 12) {
-            ShareLink(item: app.store.videoFile(video)) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 40, height: 40)
-                    .glassBackground(in: Circle(), interactive: true)
+        ShortVideoButtons(video: video) {
+            Button { router.queueShown = true } label: { Label("Queue", systemImage: "list.bullet") }
+                .disabled(!isLoaded || playback.queue.isEmpty)
+            if canTimeLimit {
+                Button(action: toggleTimeLimit) {
+                    Label(isTimeLimited ? "End Time Limit" : "Time Limit: \(app.timeLimitMinutes) Minutes",
+                          systemImage: isTimeLimited ? "timer.circle.fill" : "timer")
+                }
             }
-            .accessibilityLabel("Share")
-            Button { playback.cycleSpeed() } label: {
-                Text(formatSpeed(playback.shownSpeed))
-                    .font(.footnote.weight(.semibold))
-                    .monospacedDigit()
-                    .frame(width: 40, height: 40)
-                    .glassBackground(in: Circle(), interactive: true)
+            // Clear mode: hide everything over the video until it's tapped.
+            Button { playback.clearMode.toggle() } label: {
+                Label(playback.clearMode ? "Keep Controls Up" : "Clear Mode", systemImage: playback.clearMode ? "eye" : "eye.slash")
             }
-            .accessibilityLabel("Playback speed \(formatSpeed(playback.shownSpeed))")
-            .speedLock(playback.speedLocked)
-            VStack(spacing: 0) {
-                Button {
-                    if saved { app.setWatchLater([video], false) } else { playback.saveForLater() }
-                } label: { pillIcon(saved ? "arrowshape.bounce.forward.fill" : "arrowshape.bounce.forward") }
-                    .disabled(playback.finished && !saved)
-                    .accessibilityLabel(saved ? "In Watch Later. Remove from Watch Later" : "Watch Later")
-                Button { playback.toggleBookmark() } label: { pillIcon(bookmarked ? "bookmark.fill" : "bookmark") }
-                    .accessibilityLabel(bookmarked ? "Bookmarked. Remove bookmark" : "Bookmark")
-                Button { app.setPlayed(video, !played) } label: { pillIcon(played ? "checkmark.circle.fill" : "circle") }
-                    .accessibilityLabel(played ? "Watched. Mark as unwatched" : "Mark as watched")
-            }
-            .padding(.vertical, 4)
-            .glassBackground(in: Capsule())
+            Divider()
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-    }
-
-    private func pillIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.body.weight(.semibold))
-            .frame(width: 40, height: 38)
-            .contentShape(Rectangle())
     }
 
     private func controls(_ video: Video) -> some View {
@@ -641,11 +625,9 @@ struct PlayerScreen: View {
             }
             .accessibilityLabel("Playback speed \(formatSpeed(playback.shownSpeed))")
             .speedLock(playback.speedLocked)
-            Button { playback.saveForLater() } label: { Image(systemName: "arrowshape.bounce.forward") }
-                .disabled(playback.finished)
-                .accessibilityLabel("Watch Later")
+            WatchLaterControl(video: video) { Image(systemName: $0) }
             BookmarkButton(video: video)
-            ShareLink(item: app.store.videoFile(video)) { Image(systemName: "square.and.arrow.up") }
+            VideoShareControl(video: video) { Image(systemName: "square.and.arrow.up") }
                 .accessibilityLabel("Share")
         }
         .font(.title2)
@@ -654,89 +636,6 @@ struct PlayerScreen: View {
     }
 
 }
-
-extension Playback {
-    /// When the video is from and where it is in the queue: "2 days ago · Automix", "Latest · 3 of 12".
-    func positionLabel(_ video: Video, mode: PlaybackMode) -> String {
-        let i = index ?? 0
-        var parts = [video.date.formatted(.relative(presentation: .named))]
-        if let minutes = timeLimitMinutes {
-            parts.append("\(minutes)-min mix · \(i + 1) of \(queue.count)")
-        } else if mode == .vineAutomix {
-            parts.append("Vine Automix")
-        } else if mode.isAnyAutomix {
-            parts.append("Automix")
-        } else if case .latest = mode {
-            parts.append("Latest · \(i + 1) of \(queue.count)")
-        } else if mode.topLimit != nil || mode.creatorUsername == nil {
-            parts.append("\(i + 1) of \(queue.count)")
-        }
-        return parts.joined(separator: " · ")
-    }
-}
-
-/// "12 unwatched · 23:41 left". Its own view so the ticking clock only redraws this.
-struct QueueSummary: View {
-    @Environment(Playback.self) private var playback
-
-    var body: some View {
-        Group {
-            if playback.timeLimitMinutes != nil {
-                // A time-limited mix counts down to its end.
-                if playback.finished {
-                    Text("Time's up")
-                } else {
-                    Text("\(playback.unwatched.count) unwatched · \(formatClock(playback.secondsUntilEnd)) left")
-                        .contentTransition(.numericText(countsDown: true))
-                }
-            } else {
-                Text("\(playback.unwatched.count) unwatched · \(formatClock(playback.unwatchedSecondsLeft)) left")
-            }
-        }
-        .font(.caption)
-        .monospacedDigit()
-        .foregroundStyle(.white.opacity(playback.timeLimitMinutes != nil ? 0.95 : 0.75))
-    }
-}
-
-/// The blue glass behind the title while a time-limited mix runs.
-struct TimeLimitGlass: ViewModifier {
-    let active: Bool
-
-    func body(content: Content) -> some View {
-        if active {
-            content.glassBackground(in: RoundedRectangle(cornerRadius: 14, style: .continuous), tint: .accentColor.opacity(0.6))
-        } else {
-            content
-        }
-    }
-}
-
-/// The end of the queue: the sunshine panel after a time-limited or Top mix or a creator's videos, filling the space
-/// it's given; otherwise a "You're all caught up" card.
-struct FinishedCard: View {
-    @Environment(Playback.self) private var playback
-
-    var body: some View {
-        if let minutes = playback.timeLimitMinutes {
-            SunshinePanel(headline: "Your \(minutes) minutes are up")
-        } else if playback.endsInSunshine {
-            SunshinePanel(headline: "You've reached the end")
-        } else {
-            VStack(spacing: 10) {
-                Image(systemName: "checkmark.circle").font(.system(size: 48))
-                Text("You're all caught up").font(.title2.weight(.semibold))
-                Text("No unwatched videos left here.").foregroundStyle(.secondary)
-            }
-            .multilineTextAlignment(.center)
-            .foregroundStyle(.white)
-            .padding(28)
-            .glassBackground(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(32)
-        }
-    }
-}
-
 private struct QueueSheet: View {
     @Environment(AppState.self) private var app
     @Environment(Playback.self) private var playback
@@ -787,353 +686,9 @@ private struct QueueSheet: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
             }
         }
         .presentationDetents([.medium, .large])
-    }
-}
-
-/// The queue sheet's Time Limit: the timer alone, on the left of the Done row; filled while a time-limited mix runs.
-struct TimeLimitToolbarButton: View {
-    let timeLimited: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: timeLimited ? "timer.circle.fill" : "timer")
-        }
-        .accessibilityLabel(timeLimited ? "End the time-limited mix" : "Time Limit")
-        .accessibilityAddTraits(timeLimited ? .isSelected : [])
-    }
-}
-
-struct GlassIconButton: View {
-    let symbol: String
-    let label: String
-    var tint: Color?
-    /// An image from the asset catalog in place of `symbol` (a template, drawn like a symbol).
-    var asset: String?
-    /// A second action on a long press (then a tap and a long press are told apart, which a Button can't do).
-    var longPress: (() -> Void)?
-    let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        if let longPress {
-            glyph
-                .contentShape(Circle())
-                .onTapGesture(perform: action)
-                .onLongPressGesture(perform: longPress)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel(label)
-        } else {
-            Button(action: action) { glyph }
-                .buttonStyle(.plain)
-                .accessibilityLabel(label)
-        }
-    }
-
-    private var glyph: some View {
-        Group {
-            if let asset {
-                Image(asset).resizable().scaledToFit().frame(width: 20, height: 20)
-            } else {
-                Image(systemName: symbol)
-            }
-        }
-        .font(.body.weight(.semibold))
-        .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.45))
-        .frame(width: 40, height: 40)
-        .glassBackground(in: Circle(), interactive: true, tint: tint)
-    }
-}
-
-/// Time Limit as a VoiceOver action, for the long presses that start and end it.
-struct TimeLimitAction: ViewModifier {
-    let enabled: Bool
-    let timeLimited: Bool
-    let minutes: Int
-    let action: () -> Void
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.accessibilityAction(named: timeLimited ? "End the time-limited mix" : "Time Limit: a \(minutes)-minute mix", action)
-        } else {
-            content
-        }
-    }
-}
-
-/// Short videos: on to the next one when a video ends, or play it on a loop. The glyph shows which: an arrow with a
-/// dashed stem while autoplay is on, slashed while it's off.
-struct ShortAutoplayButton: View {
-    @Environment(AppState.self) private var app
-
-    var body: some View {
-        GlassIconButton(symbol: "", label: "", asset: app.autoplayShort ? "AutoplayOn" : "AutoplayOff") {
-            app.autoplayShort.toggle()
-        }
-        .accessibilityLabel(app.autoplayShort ? "Autoplay is on" : "Autoplay is off, videos loop")
-        .accessibilityHint(app.autoplayShort ? "Plays each video on a loop" : "Goes on to the next video when one ends")
-    }
-}
-
-/// The same, as a toolbar item (iPhone Duo's side toolbars), with a title for the overflow menu.
-struct ShortAutoplayItem: View {
-    @Environment(AppState.self) private var app
-
-    var body: some View {
-        Button { app.autoplayShort.toggle() } label: {
-            Label { Text(app.autoplayShort ? "Autoplay is on" : "Autoplay is off") } icon: {
-                Image(app.autoplayShort ? "AutoplayOn" : "AutoplayOff")
-            }
-        }
-    }
-}
-
-struct GlassChipStyle: ButtonStyle {
-    let selected: Bool
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.45))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .glassBackground(in: Capsule(), interactive: true, tint: selected ? .accentColor : nil)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-    }
-}
-
-/// The playing video and, during a swipe, the one sliding in above or below it, under a layer that takes the
-/// gestures: tap to pause, hold for 2×, swipe up for the next video and down for the previous one. Shared by the
-/// full-screen player and the wide layout's player.
-struct SwipeableVideo: View {
-    @Environment(AppState.self) private var app
-    @Environment(Playback.self) private var playback
-    /// How far the video has been dragged up (negative) or down; the neighbor slides in alongside it.
-    @Binding var dragOffset: CGFloat
-    /// Off while the queue on screen isn't the one playing.
-    var enabled = true
-    /// Against the leading edge instead of centered, beside iPhone Duo's toolbar down the side (or the sideways
-    /// player's column of buttons).
-    var leading = false
-    /// Replaces tap to pause, e.g. to bring back the controls in clear mode.
-    var onTap: (() -> Void)?
-
-    @State private var pressStart: Date?
-    @State private var holdTask: Task<Void, Never>?
-    /// Set once a touch moves far enough vertically to be a swipe rather than a tap or hold.
-    @State private var isSwiping = false
-    @State private var screenHeight: CGFloat = 800
-    /// The video whose first frame covers the player after a swipe, until the player draws it.
-    @State private var coverID: String?
-
-    var body: some View {
-        ZStack {
-            videoStack
-            gestureLayer
-        }
-        .task(id: playback.upNext?.id) {
-            // Have the next video's first frame ready before a swipe starts.
-            if let next = playback.upNext { await VideoStill.load(app.store.videoFile(next)) }
-        }
-        .onChange(of: playback.startedID) { _, id in
-            // The player layer only reports the first video's first frame; later ones count once they're playing.
-            if id == coverID { coverID = nil }
-        }
-    }
-
-    /// The playing video and, during a swipe, the one sliding in above or below it. Both follow the finger.
-    private var videoStack: some View {
-        GeometryReader { geo in
-            let height = geo.size.height
-            let width = leading ? min(geo.size.width, height * (playback.videoAspect ?? 9 / 16)) : geo.size.width
-            ZStack {
-                if dragOffset < 0, let next = playback.upNext {
-                    VideoStill(url: app.store.videoFile(next)).offset(y: height + dragOffset)
-                } else if dragOffset > 0, let previous = playback.previousVideo {
-                    VideoStill(url: app.store.videoFile(previous)).offset(y: -height + dragOffset)
-                }
-                ZStack {
-                    VideoSurface(playback: playback, onReadyForDisplay: { coverID = nil })
-                    if let current = playback.current, coverID == current.id {
-                        VideoStill(url: app.store.videoFile(current))
-                    }
-                }
-                .offset(y: dragOffset)
-            }
-            .frame(width: width, height: height)  // At the leading edge (the reader's origin) when narrowed.
-            .onAppear { screenHeight = height }
-            .onChange(of: height) { _, newHeight in screenHeight = newHeight }
-        }
-    }
-
-    /// Tap to pause, hold for 2×, swipe up for the next video and down for the previous one.
-    private var gestureLayer: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        if pressStart == nil {
-                            pressStart = Date()
-                            holdTask = Task {
-                                try? await Task.sleep(for: .milliseconds(350))
-                                if !Task.isCancelled { playback.holdFast(true) }
-                            }
-                        }
-                        if abs(value.translation.height) > 20 || abs(value.translation.width) > 20 { holdTask?.cancel() }
-                        let dy = value.translation.height
-                        if !isSwiping, !playback.isHoldingFast, enabled, playback.current != nil,
-                           abs(dy) > 10, abs(dy) > abs(value.translation.width) {
-                            isSwiping = true
-                        }
-                        if isSwiping { dragOffset = followFinger(dy) }
-                    }
-                    .onEnded { value in
-                        holdTask?.cancel()
-                        pressStart = nil
-                        if playback.isHoldingFast {
-                            playback.holdFast(false)
-                        } else if isSwiping {
-                            endSwipe(value)
-                        } else if abs(value.translation.height) < 12 && abs(value.translation.width) < 12 {
-                            if let onTap { onTap() } else { playback.togglePlayPause() }
-                        }
-                        isSwiping = false
-                    }
-            )
-            .accessibilityElement()
-            .accessibilityLabel("Video")
-            .accessibilityHint("Double-tap to play or pause")
-            .accessibilityAction(named: "Next video") { playback.next() }
-            .accessibilityAction(named: "Previous video") { playback.previous() }
-            .accessibilityIdentifier("videoSurface")
-    }
-
-    /// The video tracks the finger, with rubber-band resistance where there's nothing to slide in.
-    private func followFinger(_ dy: CGFloat) -> CGFloat {
-        let hasNeighbor = dy < 0 ? playback.upNext != nil : playback.previousVideo != nil
-        return hasNeighbor ? max(-screenHeight, min(screenHeight, dy)) : dy / 4
-    }
-
-    /// Past an eighth of the screen, or flicked, the neighbor finishes sliding in and plays; otherwise it springs back.
-    private func endSwipe(_ value: DragGesture.Value) {
-        let dy = value.translation.height
-        let predicted = value.predictedEndTranslation.height
-        let speed = value.velocity.height
-        let goingUp = dy < 0
-        let flicked = (abs(speed) > 250 && (speed < 0) == goingUp)
-            || (abs(predicted) > screenHeight * 0.3 && (predicted < 0) == goingUp)
-        let committed = abs(dy) > screenHeight * 0.12 || flicked
-        let incoming = goingUp ? playback.upNext : playback.previousVideo
-        guard committed, incoming != nil else {
-            // Swiping up past the last video still finishes the mix, as before.
-            if committed && goingUp { playback.next() }
-            withAnimation(.spring(duration: 0.3)) { dragOffset = 0 }
-            return
-        }
-        withAnimation(.spring(duration: 0.22, bounce: 0)) {
-            dragOffset = goingUp ? -screenHeight : screenHeight
-        } completion: {
-            if goingUp { playback.next() } else { playback.previous() }
-            // The incoming frame stays in place until the player draws the same frame underneath it.
-            coverID = playback.current?.id
-            var instant = Transaction()
-            instant.disablesAnimations = true
-            withTransaction(instant) { dragOffset = 0 }
-        }
-    }
-}
-
-/// Whether the system sets bars down the side of the screen here (iPhone Duo's outer display, and its inner display
-/// in landscape). Always false before iOS 27.1.
-struct VerticalBarsReader: ViewModifier {
-    @Binding var vertical: Bool
-
-    func body(content: Content) -> some View {
-        #if canImport(SwiftUI, _version: 8.0.85)
-        if #available(iOS 27.1, *) {
-            content.modifier(EdgeReader(vertical: $vertical))
-        } else {
-            content
-        }
-        #else
-        // Built with the iOS 27.0 SDK (Xcode 27.0), which doesn't have toolbarVerticalEdge.
-        content
-        #endif
-    }
-
-    // toolbarVerticalEdge is in the iOS 27.1 SDK (SwiftUI 8.0.85) and later.
-    #if canImport(SwiftUI, _version: 8.0.85)
-    @available(iOS 27.1, *)
-    private struct EdgeReader: ViewModifier {
-        @Environment(\.toolbarVerticalEdge) private var edge
-        @Binding var vertical: Bool
-
-        func body(content: Content) -> some View {
-            content.onChange(of: edge, initial: true) { _, edge in vertical = edge != nil }
-        }
-    }
-    #endif
-}
-
-/// Whether the device's hinge is partly open (iPhone Duo folded part way), from a UIHingeInteraction on an empty view.
-/// Always false before iOS 27.1 and on devices without a hinge.
-struct HingeReader: UIViewRepresentable {
-    @Binding var halfOpen: Bool
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        #if canImport(SwiftUI, _version: 8.0.85)
-        if #available(iOS 27.1, *) {
-            let binding = $halfOpen
-            view.addInteraction(UIHingeInteraction { _, update in
-                let open = update.hinge?.status == .partiallyOpen
-                if binding.wrappedValue != open { binding.wrappedValue = open }
-            })
-        }
-        #endif
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {}
-}
-
-/// Calls `found` once the device reports a hinge (iPhone Duo). Never before iOS 27.1, or on devices without one.
-struct FoldableReader: UIViewRepresentable {
-    let found: () -> Void
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        #if canImport(SwiftUI, _version: 8.0.85)
-        if #available(iOS 27.1, *) {
-            let found = found
-            view.addInteraction(UIHingeInteraction { _, update in
-                if update.hinge != nil { found() }
-            })
-        }
-        #endif
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {}
-}
-
-/// Keeps a video: out of Automix, and never deleted automatically.
-struct BookmarkButton: View {
-    @Environment(AppState.self) private var app
-    @Environment(Playback.self) private var playback
-    let video: Video
-
-    var body: some View {
-        let bookmarked = app.isBookmarked(video)
-        Button { playback.toggleBookmark() } label: { Image(systemName: bookmarked ? "bookmark.fill" : "bookmark") }
-            .accessibilityLabel(bookmarked ? "Bookmarked. Remove bookmark" : "Bookmark")
     }
 }

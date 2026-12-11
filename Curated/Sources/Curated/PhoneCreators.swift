@@ -147,7 +147,7 @@ extension AppModel {
         }
         fields += [
             .init(key: "minViews", type: "choice", label: "Minimum Views",
-                  choices: [Choice(value: "", label: "All Videos")] + MinViewsPicker.presets.map { Choice(value: "\($0)", label: "\(compactViews($0))+ views") },
+                  choices: [Choice(value: "", label: "All Videos")] + MinViews.presets.map { Choice(value: "\($0)", label: "\(compactViews($0))+ views") },
                   defaultValue: "", showIf: [[notPlaylist]]),
             .init(key: "longFormHeight", type: "choice", label: "Long Video Resolution",
                   choices: [Choice(value: "", label: "Best")] + Creator.longFormHeights.map { Choice(value: "\($0)", label: "Up to \($0)p") },

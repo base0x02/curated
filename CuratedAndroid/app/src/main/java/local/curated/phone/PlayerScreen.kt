@@ -829,7 +829,7 @@ private fun VideoButtonColumn(video: Video, modifier: Modifier = Modifier) {
     val state = context.curated.state
     val playback = context.curated.playback
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        BarButton(Icons.Filled.IosShare, "Share", circle = true) { share(context, video) }
+        VideoShareButton(video) { onClick -> BarButton(Icons.Filled.IosShare, "Share", circle = true, onClick = onClick) }
         Box(
             Modifier.size(CircleSize).clip(CircleShape).background(CircleFill).border(1.dp, CircleEdge, CircleShape)
                 .clickable(enabled = !playback.speedLocked, onClickLabel = "Change the playback speed") { playback.cycleSpeed() },
@@ -1116,8 +1116,8 @@ private fun VideoButtons(video: Video, vertical: Boolean, modifier: Modifier = M
                 tint = Color.White,
             )
         }
-        IconButton(onClick = { share(context, video) }) {
-            Icon(Icons.Filled.IosShare, "Share", tint = Color.White)
+        VideoShareButton(video) { onClick ->
+            IconButton(onClick = onClick) { Icon(Icons.Filled.IosShare, "Share", tint = Color.White) }
         }
     }
     if (vertical) {
@@ -1471,13 +1471,3 @@ private fun FinishedCard(modifier: Modifier = Modifier) {
 /** "1x", "1.5x", "2x". */
 private fun speedLabel(speed: Float): String =
     (if (speed % 1f == 0f) speed.toInt().toString() else speed.toString()) + "x"
-
-private fun share(context: Context, video: Video) {
-    val file = context.curated.state.store.videoFile(video)
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    val intent = Intent(Intent.ACTION_SEND)
-        .setType(if (video.fileExtension == "mov") "video/quicktime" else "video/mp4")
-        .putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, null))
-}

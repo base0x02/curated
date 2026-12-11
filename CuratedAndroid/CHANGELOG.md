@@ -287,3 +287,21 @@ Version now tracks the Mac app.
 - Add Creator works away from your Mac: the creator is added at the next sync, and the screen lists the ones waiting. If your Mac can't add one, a message says why and suggests adding it on the Mac
 - Add Creator's Keep options now match the Mac: "Videos from the last N days" or "The newest N unwatched" with Historical
 - Watched history now syncs with your Mac every 5 short videos and after every long one, over USB or on Wi-Fi where your Mac answers, so another device picks up where this one is
+
+## 2.4 · 2026-11-29
+
+- See Less and Snooze, as on the Mac and iPhone: Settings → Sync → See Less / Snooze. See Less downloads only a creator's most-viewed new video from each download window; Snooze stops downloading them for your Mac's snooze length (30 days). Choices made away from the Mac are sent at the next sync. A green turtle or indigo Snooze badge marks those creators' avatars
+- A Christmas app icon for the holidays, matching the Mac and iPhone
+- Watched marks, Watch Later, bookmarks and positions are saved in the background, so marking a video never waits on the storage
+- Watched history no longer grows forever: marks for videos your Mac stopped listing over 180 days ago are forgotten, as on the Mac
+- Two devices changing the same video in the same second now always settle on the same answer (2.4 build 34)
+
+## 2026-11-29 · Watch pills, simpler Home
+
+- Watch Later and Bookmarks are pills with their counts in the Watch header
+- Home's + and the category cards' own mix buttons are gone: Add Creator is in Settings, and a category's mix is a long press on Automix or Top, which now buzzes when it takes (2.4 build 35)
+
+## 2026-12-05 · Share a long video's YouTube link
+
+- Share on a long video now asks: YouTube link or the video file. The video file opens the system share sheet as before
+- YouTube link opens Curated's own sheet, which copies the link straight away. Start at copies it again with YouTube's &t=, so it opens from where you are (or where you left off)

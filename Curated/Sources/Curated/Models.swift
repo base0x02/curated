@@ -360,6 +360,8 @@ struct AppSettings: Codable, Equatable {
     var ipodMixMinutes = 30
     var ipodCategories: [String] = []
     var ipodExportPath: String?
+    /// How an iPod classic mix fills its landscape screen: turned on its side (hold the iPod sideways) or cropped.
+    var ipodClassicMix = IPodClassicMix.sideways
     /// Suggested short videos from the signed-in TikTok For You and YouTube Shorts feeds (see Suggested.swift).
     var suggested = SuggestedSettings()
     /// How long Snooze stops a creator's downloads.
@@ -408,6 +410,7 @@ struct AppSettings: Codable, Equatable {
         ipodMixMinutes = try c.decodeIfPresent(Int.self, forKey: .ipodMixMinutes) ?? d.ipodMixMinutes
         ipodCategories = try c.decodeIfPresent([String].self, forKey: .ipodCategories) ?? d.ipodCategories
         ipodExportPath = try c.decodeIfPresent(String.self, forKey: .ipodExportPath)
+        ipodClassicMix = (try? c.decodeIfPresent(IPodClassicMix.self, forKey: .ipodClassicMix)) ?? d.ipodClassicMix
         suggested = (try? c.decodeIfPresent(SuggestedSettings.self, forKey: .suggested)) ?? d.suggested
         snoozeDays = try c.decodeIfPresent(Int.self, forKey: .snoozeDays) ?? d.snoozeDays
     }
@@ -442,7 +445,11 @@ struct Config: Codable {
     func save() {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(self).write(to: Paths.config, options: .atomic)
+        do {
+            try encoder.encode(self).write(to: Paths.config, options: .atomic)
+        } catch {
+            DownloadLog.error("Couldn't save config.json: \(error.localizedDescription)")
+        }
     }
 }
 
@@ -531,120 +538,75 @@ struct CreatorLibrary: Identifiable {
     var displayName: String { nickname ?? (creator.playlist ? "YouTube Playlist" : "@\(creator.username)") }
 }
 
-/// Whether a video has been started, and when that last changed. The time lets the Mac and the phone
-/// merge their histories: the newest change wins, so "mark as unplayed" syncs too.
-struct PlayedMark: Codable, Equatable {
-    var played: Bool
-    var at: Date
+/// A synced mark: a state and when it last changed, so the Mac and phones can merge their copies. The newest change
+/// wins; within the same second the `tieBreak`, so every device settles on the same answer. Never delete a mark to
+/// clear it: store the cleared state with a new date.
+protocol SyncedMark: Codable, Equatable {
+    var at: Date { get }
+    /// Within the same second, the mark with the larger value wins.
+    var tieBreak: Double { get }
 }
 
-enum PlayedStore {
-    static func load() -> [String: PlayedMark] {
-        guard let data = try? Data(contentsOf: Paths.played) else { return [:] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if let marks = try? decoder.decode([String: PlayedMark].self, from: data) { return marks }
-        // Before 1.2 this was a plain list of played IDs. Date them long ago so any newer change wins.
-        guard let ids = try? JSONDecoder().decode([String].self, from: data) else { return [:] }
-        let old = Date(timeIntervalSince1970: 0)
-        return Dictionary(ids.map { ($0, PlayedMark(played: true, at: old)) }, uniquingKeysWith: { a, _ in a })
+extension SyncedMark {
+    /// Whether this mark should replace `other`.
+    func supersedes(_ other: Self?) -> Bool {
+        guard let other else { return true }
+        if at != other.at { return at > other.at }
+        return tieBreak > other.tieBreak
     }
 
-    static func save(_ marks: [String: PlayedMark]) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .sortedKeys
-        try? encoder.encode(marks).write(to: Paths.played, options: .atomic)
-    }
+    /// Whole seconds, because that's all the dates in the sync API carry.
+    static var nowRounded: Date { Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)) }
 }
 
-/// Whether a video is saved to Watch Later, and when that last changed, so the Mac and phone can merge
-/// their lists the same way as watched state (newest change wins).
-struct WatchLaterMark: Codable, Equatable {
-    var saved: Bool
-    var at: Date
-}
-
-enum WatchLaterStore {
-    static func load(from url: URL = Paths.watchLater) -> [String: WatchLaterMark] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: url),
-              let marks = try? decoder.decode([String: WatchLaterMark].self, from: data) else { return [:] }
+enum SyncedMarks {
+    /// `local` with each of `incoming`'s marks that supersedes the local one.
+    static func merge<M: SyncedMark>(_ local: [String: M], _ incoming: [String: M]) -> [String: M] {
+        var marks = local
+        for (id, mark) in incoming where mark.supersedes(marks[id]) { marks[id] = mark }
         return marks
     }
 
-    static func save(_ marks: [String: WatchLaterMark], to url: URL = Paths.watchLater) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .sortedKeys
-        try? encoder.encode(marks).write(to: url, options: .atomic)
+    /// How long a mark for a video that's gone is kept, so every phone has synced it before it's forgotten.
+    static let keepGoneFor: TimeInterval = 180 * 24 * 3600
+
+    /// `marks` without the ones for videos gone from the library (not in `present`) that changed more than
+    /// `keepGoneFor` ago and that `stillNeeded` doesn't want. The files only grow otherwise, since a cleared mark is
+    /// kept rather than deleted.
+    static func pruned<M: SyncedMark>(_ marks: [String: M], present: Set<String>,
+                                      stillNeeded: (String, M) -> Bool = { _, _ in false }) -> [String: M] {
+        let cutoff = Date().addingTimeInterval(-keepGoneFor)
+        return marks.filter { id, mark in present.contains(id) || mark.at > cutoff || stillNeeded(id, mark) }
     }
 }
 
-/// Bookmarks use the same marks as Watch Later (bookmarked or not, and when that changed), in bookmarks.json.
-/// Bookmarked videos stay out of Automix and are never deleted automatically.
-enum BookmarkStore {
-    static func load() -> [String: WatchLaterMark] { WatchLaterStore.load(from: Paths.bookmarks) }
-    static func save(_ marks: [String: WatchLaterMark]) { WatchLaterStore.save(marks, to: Paths.bookmarks) }
-    /// For the scheduled download, which deletes old videos without the app's model.
-    static func bookmarkedIDs() -> Set<String> { Set(load().filter(\.value.saved).keys) }
+/// Whether a video has been started, and when that last changed. The time lets the Mac and the phone
+/// merge their histories: the newest change wins, so "mark as unplayed" syncs too.
+struct PlayedMark: SyncedMark {
+    var played: Bool
+    var at: Date
+    /// Watched wins a tie, so nothing comes back as new.
+    var tieBreak: Double { played ? 1 : 0 }
 }
 
-/// Long videos picked by hand from a creator's older videos: `{videoID: ISO8601}`, in handpicked.json.
-/// Videos exported for an iPod (Settings > iPod) use the same shape, in ipod.json.
-enum HandPickedStore {
-    static func load(from url: URL = Paths.handPicked) -> [String: Date] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? Data(contentsOf: url)).flatMap { try? decoder.decode([String: Date].self, from: $0) } ?? [:]
-    }
-
-    static func save(_ marks: [String: Date], to url: URL = Paths.handPicked) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        try? encoder.encode(marks).write(to: url, options: .atomic)
-    }
+/// Whether a video is saved to Watch Later (or bookmarked), and when that last changed, so the Mac and phone can
+/// merge their lists the same way as watched state.
+struct WatchLaterMark: SyncedMark {
+    var saved: Bool
+    var at: Date
+    /// Saved wins a tie, so nothing is lost.
+    var tieBreak: Double { saved ? 1 : 0 }
 }
 
 /// How far into a long video playback got, and when that last changed, so the Mac and phones can merge them: the
 /// newest change wins. No `seconds` means it was cleared (the video was finished), which syncs too.
-struct PositionMark: Codable, Equatable {
+struct PositionMark: SyncedMark {
     var seconds: Double?
     var at: Date
+    /// Within the same second, a cleared one and then the furthest.
+    var tieBreak: Double { seconds ?? .infinity }
 
-    /// Whole seconds, because that's all the dates in the sync API carry.
-    static func now(_ seconds: Double?) -> PositionMark {
-        PositionMark(seconds: seconds, at: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)))
-    }
-
-    /// Newest wins. Within the same second, a cleared one and then the furthest, so every device settles on the same mark.
-    func supersedes(_ other: PositionMark?) -> Bool {
-        guard let other else { return true }
-        if at != other.at { return at > other.at }
-        return (seconds ?? .infinity) > (other.seconds ?? .infinity)
-    }
-}
-
-enum PositionStore {
-    static func load() -> [String: PositionMark] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if let data = try? Data(contentsOf: Paths.positionMarks),
-           let marks = try? decoder.decode([String: PositionMark].self, from: data) { return marks }
-        // Before they synced these had no dates. Date them long ago so any newer change wins.
-        guard let data = try? Data(contentsOf: Paths.positions),
-              let positions = try? JSONDecoder().decode([String: Double].self, from: data) else { return [:] }
-        let old = Date(timeIntervalSince1970: 0)
-        return positions.mapValues { PositionMark(seconds: $0, at: old) }
-    }
-
-    static func save(_ marks: [String: PositionMark]) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .sortedKeys
-        try? encoder.encode(marks).write(to: Paths.positionMarks, options: .atomic)
-    }
+    static func now(_ seconds: Double?) -> PositionMark { PositionMark(seconds: seconds, at: nowRounded) }
 }
 
 /// The long video last playing on any device, so the others can have it ready. No `id` means it was closed or finished.
@@ -652,26 +614,11 @@ struct NowPlayingMark: Codable, Equatable {
     var id: String?
     var at: Date
 
-    static func now(_ id: String?) -> NowPlayingMark {
-        NowPlayingMark(id: id, at: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)))
-    }
+    static func now(_ id: String?) -> NowPlayingMark { NowPlayingMark(id: id, at: PositionMark.nowRounded) }
 
     /// Newest wins. Within the same second, the larger id, so every device settles on the same mark.
     func supersedes(_ other: NowPlayingMark) -> Bool {
         at != other.at ? at > other.at : (id ?? "") > (other.id ?? "")
-    }
-
-    static func load() -> NowPlayingMark {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? Data(contentsOf: Paths.nowPlaying)).flatMap { try? decoder.decode(NowPlayingMark.self, from: $0) }
-            ?? NowPlayingMark(id: nil, at: Date(timeIntervalSince1970: 0))
-    }
-
-    func save() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        try? encoder.encode(self).write(to: Paths.nowPlaying, options: .atomic)
     }
 }
 
@@ -684,19 +631,108 @@ struct SyncDevice: Codable, Identifiable, Equatable {
     var lastSync: Date?
 }
 
-enum SyncStore {
-    static func load() -> [SyncDevice] {
+/// Reading and writing the small JSON files in the data folder: ISO 8601 dates, sorted keys.
+enum JSONFile {
+    static func read<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: Paths.sync),
-              let devices = try? decoder.decode([SyncDevice].self, from: data) else { return [] }
-        return devices
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            DownloadLog.error("Couldn't read \(url.lastPathComponent): \(error.localizedDescription)")
+            return nil
+        }
     }
 
-    static func save(_ devices: [SyncDevice]) {
+    static func encode<T: Encodable>(_ value: T, pretty: Bool = false) -> Data? {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .prettyPrinted
-        try? encoder.encode(devices).write(to: Paths.sync, options: .atomic)
+        encoder.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : .sortedKeys
+        return try? encoder.encode(value)
+    }
+
+    /// Writes now, atomically. A failure goes to the download log rather than passing silently.
+    static func write<T: Encodable>(_ value: T, to url: URL, pretty: Bool = false) {
+        guard let data = encode(value, pretty: pretty) else {
+            DownloadLog.error("Couldn't encode \(url.lastPathComponent)")
+            return
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            DownloadLog.error("Couldn't save \(url.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+
+    /// Writes a moment later on a background queue, so a burst of changes is one write and the main thread never
+    /// waits on the disk. The newest value for each file wins. Everything still waiting is written at exit.
+    static func save<T: Encodable>(_ value: T, to url: URL, pretty: Bool = false) {
+        Writer.shared.schedule(url) { write(value, to: url, pretty: pretty) }
+    }
+
+    /// Writes everything still waiting, now.
+    static func flush() { Writer.shared.flush() }
+
+    private final class Writer: @unchecked Sendable {
+        static let shared = Writer()
+        private let queue = DispatchQueue(label: "local.curated.json-writer", qos: .utility)
+        private let lock = NSLock()
+        private var pending: [URL: () -> Void] = [:]
+
+        init() {
+            // At exit: write what's waiting, then wait for a write already under way on the queue.
+            atexit { JSONFile.flush(); Writer.shared.queue.sync {} }
+        }
+
+        func schedule(_ url: URL, _ write: @escaping () -> Void) {
+            let first = lock.withLock {
+                let first = pending.isEmpty
+                pending[url] = write
+                return first
+            }
+            if first { queue.asyncAfter(deadline: .now() + 0.3) { self.flush() } }
+        }
+
+        func flush() {
+            let writes = lock.withLock {
+                let writes = pending
+                pending = [:]
+                return writes
+            }
+            for write in writes.values { write() }
+        }
+    }
+}
+
+enum PlayedStore {
+    static func load() -> [String: PlayedMark] {
+        if let marks = JSONFile.read([String: PlayedMark].self, from: Paths.played) { return marks }
+        // Before 1.2 this was a plain list of played IDs. Date them long ago so any newer change wins.
+        guard let data = try? Data(contentsOf: Paths.played),
+              let ids = try? JSONDecoder().decode([String].self, from: data) else { return [:] }
+        let old = Date(timeIntervalSince1970: 0)
+        return Dictionary(ids.map { ($0, PlayedMark(played: true, at: old)) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// For the download engine, Vine and suggestions, which read the file without the app's model.
+    static func playedIDs() -> Set<String> { Set(load().filter(\.value.played).keys) }
+}
+
+/// Bookmarked ids, for the scheduled download, which deletes old videos without the app's model.
+/// Bookmarked videos stay out of Automix and are never deleted automatically.
+enum BookmarkStore {
+    static func bookmarkedIDs() -> Set<String> {
+        Set((JSONFile.read([String: WatchLaterMark].self, from: Paths.bookmarks) ?? [:]).filter(\.value.saved).keys)
+    }
+}
+
+enum PositionStore {
+    static func load() -> [String: PositionMark] {
+        if let marks = JSONFile.read([String: PositionMark].self, from: Paths.positionMarks) { return marks }
+        // Before they synced these had no dates. Date them long ago so any newer change wins.
+        guard let positions = JSONFile.read([String: Double].self, from: Paths.positions) else { return [:] }
+        let old = Date(timeIntervalSince1970: 0)
+        return positions.mapValues { PositionMark(seconds: $0, at: old) }
     }
 }

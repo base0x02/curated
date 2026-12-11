@@ -90,6 +90,19 @@ class SyncClient(val host: String, val port: Int, private val token: String? = n
     fun addCreator(formVersion: Int, values: Map<String, String>): JSONObject =
         JSONObject(request("POST", "/creators", JSONObject().put("formVersion", formVersion).put("values", JSONObject(values))))
 
+    /**
+     * API 12: See Less and Snooze for one of the Mac's creators; null leaves that one as it is.
+     * {"ok", "message", "seeLess", "snoozedUntil"?}. A Mac before it answers 404.
+     */
+    fun setCreatorRule(creator: String, seeLess: Boolean?, snoozed: Boolean?): JSONObject {
+        val body = JSONObject().apply {
+            seeLess?.let { put("seeLess", it) }
+            snoozed?.let { put("snoozed", it) }
+        }
+        // As the older-videos routes: the Mac reads the key as it is.
+        return JSONObject(request("POST", "/creators/$creator/rule", body))
+    }
+
     /** API 11: adds a suggested creator to the Mac's creators, in a category. {"ok", "message", "creatorID"?} */
     fun followSuggested(creator: String, category: String?): JSONObject =
         JSONObject(request("POST", "/suggested/follow", JSONObject().put("creator", creator).put("category", category ?: JSONObject.NULL)))

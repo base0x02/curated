@@ -85,7 +85,7 @@ enum Vine {
 
     /// Unwatched Vines on disk, leaving out bookmarks (which stay out of the mixes).
     static func unwatchedCount(settings: AppSettings) -> Int {
-        let played = Set(PlayedStore.load().filter(\.value.played).keys)
+        let played = PlayedStore.playedIDs()
         let bookmarked = BookmarkStore.bookmarkedIDs()
         return authorFolders(settings).reduce(0) { total, folder in
             total + Library.videoFiles(in: folder).count { !played.contains($0.id) && !bookmarked.contains($0.id) }

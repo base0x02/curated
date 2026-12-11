@@ -1,10 +1,10 @@
 #!/bin/zsh
-# Builds Curated.app next to this script. Pass --install to also copy it to ~/Applications.
+# Builds Curated.app next to this script. Pass --install to also copy it to /Applications.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="2.4"
-BUILD_NUMBER="31"
+VERSION="2.5"
+BUILD_NUMBER="44"
 
 # The Command Line Tools lack SwiftUI's macro plugin (@Entry, @Observable…) and actool, so when they're the active
 # developer dir, build with a full Xcode instead: the newest non-beta one in /Applications, else a beta.
@@ -33,7 +33,7 @@ done
 # Xcode's actool. Fallback: an .icns generated from the 1024x1024 PNG.
 ICON_NAME="AppIcon"
 ICON_KEYS="<key>CFBundleIconFile</key><string>AppIcon</string>"
-ICON_SOURCE="Resources/CuratedAppIcon.icon"
+ICON_SOURCE="Resources/Curated-Christmas.icon"
 # Use Xcode's actool even when the active developer dir is the Command Line Tools.
 ACTOOL_ENV=()
 if ! xcrun --find actool >/dev/null 2>&1 && [[ -d /Applications/Xcode.app ]]; then
@@ -75,7 +75,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     $ICON_KEYS
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSLocalNetworkUsageDescription</key><string>Curated uses your local network to sync videos to your phone.</string>
@@ -92,8 +92,7 @@ codesign --force --sign "${IDENTITY:--}" "$APP"
 echo "Built $PWD/$APP (version $VERSION)"
 
 if [[ "${1:-}" == "--install" ]]; then
-    mkdir -p ~/Applications
-    rm -rf ~/Applications/Curated.app
-    cp -R "$APP" ~/Applications/
-    echo "Installed to ~/Applications/Curated.app"
+    rm -rf /Applications/Curated.app
+    cp -R "$APP" /Applications/
+    echo "Installed to /Applications/Curated.app"
 fi

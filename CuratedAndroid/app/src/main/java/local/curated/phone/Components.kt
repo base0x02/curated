@@ -72,6 +72,8 @@ fun Avatar(library: CreatorLibrary?, username: String, size: Dp, dimmed: Boolean
         else Modifier.border(maxOf(1.5.dp, size / 24), platformRing(username), CircleShape)
     // Caught-up creators: grayscale and faded, so the ones with something new stand out.
     val fade = if (dimmed) Modifier.alpha(0.45f) else Modifier
+    // A turtle or Zzz in the corner while the creator is seen less of or snoozed.
+    Box {
     if (image != null) {
         Image(
             image.asImageBitmap(), contentDescription = library?.creator?.displayName,
@@ -94,6 +96,8 @@ fun Avatar(library: CreatorLibrary?, username: String, size: Dp, dimmed: Boolean
                 fontSize = (size.value * 0.45f).sp,
             )
         }
+    }
+    CreatorBreakBadge(username, size, Modifier.align(Alignment.BottomEnd))
     }
 }
 

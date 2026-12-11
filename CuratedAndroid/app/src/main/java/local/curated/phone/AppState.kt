@@ -24,6 +24,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -49,6 +50,10 @@ class AppState(private val context: Context) {
     var pendingFollows by mutableStateOf(store.loadPendingFollows()); private set
     /** Creators from Add Creator waiting for the next sync, and ones the Mac turned down (with `error`) until seen. */
     var pendingCreators by mutableStateOf(store.loadPendingCreators()); private set
+    /** See Less and Snooze picked here, waiting to be sent to the Mac. */
+    var pendingRules by mutableStateOf(store.loadPendingRules()); private set
+    /** Settings → See Less / Snooze is showing (CreatorBreaksScreen, over everything). */
+    var takingBreaks by mutableStateOf(false)
     /** A suggested creator being added to the Mac's creators (FollowSuggestedDialog). */
     var followingSuggested by mutableStateOf<String?>(null)
     /** Which Home is showing: short or long videos. Always short at launch, as on the Mac. */
@@ -366,8 +371,7 @@ class AppState(private val context: Context) {
      * watched video starts from the top on every device.
      */
     private fun mergePositions(incoming: Map<String, PositionMark>) {
-        val merged = positionMarks.toMutableMap()
-        for ((id, mark) in incoming) if (mark.supersedes(merged[id])) merged[id] = mark
+        val merged = SyncedMarks.pruned(SyncedMarks.merge(positionMarks, incoming), manifestVideoIds).toMutableMap()
         for ((id, mark) in merged.toMap()) {
             val playedMark = marks[id]
             if (mark.seconds != null && playedMark != null && playedMark.played && playedMark.at >= mark.at) {
@@ -499,6 +503,7 @@ class AppState(private val context: Context) {
             val client = connect(saved, quick = true, savedAddress = onLocalNetwork()) ?: return
             sendPendingFollows(client)
             sendPendingCreators(client)
+            sendPendingRules(client)
             val (localMarks, localLater, localBookmarks) = Triple(marks, watchLaterMarks, bookmarkMarks)
             val (merged, mergedLater, mergedBookmarks) = runCatching {
                 withContext(Dispatchers.IO) { client.played(localMarks, localLater, localBookmarks) }
@@ -550,32 +555,23 @@ class AppState(private val context: Context) {
         videos(form).filter(::isBookmarked).sortedByDescending { bookmarkMarks[it.id]?.at }
 
     private fun mergeBookmarks(incoming: Map<String, WatchLaterMark>) {
-        val merged = bookmarkMarks.toMutableMap()
-        for ((id, mark) in incoming) {
-            val mine = merged[id]
-            if (mine == null || mark.at > mine.at) merged[id] = mark
-        }
+        val merged = SyncedMarks.pruned(SyncedMarks.merge(bookmarkMarks, incoming), manifestVideoIds)
         bookmarkMarks = merged
         store.saveBookmarks(merged)
     }
 
     private fun mergeWatchLater(incoming: Map<String, WatchLaterMark>) {
-        val merged = watchLaterMarks.toMutableMap()
-        for ((id, mark) in incoming) {
-            val mine = merged[id]
-            if (mine == null || mark.at > mine.at) merged[id] = mark
-        }
+        val merged = SyncedMarks.pruned(SyncedMarks.merge(watchLaterMarks, incoming), manifestVideoIds)
         watchLaterMarks = merged
         store.saveWatchLater(merged)
     }
 
+    /** Every video the Mac lists, so marks for ones long gone can be forgotten (`SyncedMarks.pruned`). */
+    private val manifestVideoIds: Set<String>? get() = manifest?.videos?.mapTo(HashSet()) { it.id }
+
     /** Keeps the newer state of each video. */
     private fun mergePlayed(incoming: Map<String, PlayedMark>) {
-        val merged = marks.toMutableMap()
-        for ((id, mark) in incoming) {
-            val mine = merged[id]
-            if (mine == null || mark.at > mine.at) merged[id] = mark
-        }
+        val merged = SyncedMarks.pruned(SyncedMarks.merge(marks, incoming), manifestVideoIds)
         marks = merged
         played = playedIds(merged)
         store.savePlayed(merged)
@@ -666,6 +662,82 @@ class AppState(private val context: Context) {
         withContext(Dispatchers.Main) {
             pendingFollows = left
             store.savePendingFollows(left)
+        }
+    }
+
+    // MARK: See Less and Snooze
+
+    /** The Mac's creators that can be seen less of or snoozed: not playlists, Vines or suggestions. By name. */
+    val breakableCreators: List<Creator>
+        get() = manifest?.creators.orEmpty()
+            .filter { !it.playlist && !it.isVine && !it.isSuggested }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName })
+
+    /** How long Snooze lasts on the Mac. */
+    val snoozeDays: Int get() = manifest?.snoozeDays ?: 30
+
+    /** Whether the Mac knows See Less and Snooze (API 12). */
+    val macHasCreatorBreaks: Boolean get() = manifest?.snoozeDays != null
+
+    fun breakState(creatorKey: String): CreatorBreakState {
+        val creator = manifest?.creators?.firstOrNull { it.username == creatorKey }
+        var state = CreatorBreakState(seeLess = creator?.seeLess == true, snoozedUntil = creator?.snoozedUntil)
+        val rule = pendingRules.firstOrNull { it.creator == creatorKey } ?: return state
+        state = state.copy(waiting = true)
+        rule.seeLess?.let { state = state.copy(seeLess = it) }
+        when (rule.snoozed) {
+            true -> state = state.copy(snoozePending = !state.snoozed)
+            false -> state = state.copy(snoozedUntil = null)
+            null -> {}
+        }
+        return state
+    }
+
+    /** Sets See Less or Snooze for a creator. It goes to the Mac at the next sync, which is tried quietly at once. */
+    fun setBreak(creatorKey: String, seeLess: Boolean? = null, snoozed: Boolean? = null) {
+        val old = pendingRules.firstOrNull { it.creator == creatorKey } ?: PendingRule(creatorKey)
+        val rule = old.copy(seeLess = seeLess ?: old.seeLess, snoozed = snoozed ?: old.snoozed, at = Instant.now())
+        pendingRules = pendingRules.filter { it.creator != creatorKey } + rule
+        store.savePendingRules(pendingRules)
+        scope.launch { swapWatched() }
+    }
+
+    /**
+     * Sends See Less and Snooze picked here. Ones the Mac answered are done (a Mac that refused them too); ones that
+     * couldn't be sent, or a Mac from before them, wait for the next sync.
+     */
+    private suspend fun sendPendingRules(client: SyncClient) {
+        val waiting = withContext(Dispatchers.Main) { pendingRules }
+        if (waiting.isEmpty()) return
+        val sent = mutableListOf<PendingRule>()
+        val replies = mutableMapOf<String, JSONObject>()
+        for (rule in waiting) {
+            try {
+                val reply = withContext(Dispatchers.IO) { client.setCreatorRule(rule.creator, rule.seeLess, rule.snoozed) }
+                sent += rule
+                if (reply.optBoolean("ok")) replies[rule.creator] = reply
+            } catch (e: SyncException) {
+                // 404 "Not found" is a Mac from before See Less and Snooze: keep it for when it's updated.
+                if (e.status != 0 && !(e.status == 404 && "Not found" in (e.message ?: ""))) sent += rule
+            } catch (_: Exception) {
+                // Couldn't finish: try again at the next sync.
+            }
+        }
+        withContext(Dispatchers.Main) {
+            // Until the next video list says so too.
+            if (replies.isNotEmpty()) manifest = manifest?.let { m ->
+                m.copy(creators = m.creators.map { c ->
+                    val reply = replies[c.username] ?: return@map c
+                    c.copy(
+                        seeLess = reply.optBoolean("seeLess"),
+                        snoozedUntil = reply.optString("snoozedUntil").takeIf { it.isNotEmpty() && it != "null" }
+                            ?.let { runCatching { Instant.parse(it) }.getOrNull() },
+                    )
+                })
+            }
+            // Only the ones sent, and not changed again meanwhile.
+            pendingRules = pendingRules.filter { it !in sent }
+            store.savePendingRules(pendingRules)
         }
     }
 
@@ -780,6 +852,8 @@ class AppState(private val context: Context) {
         store.savePendingFollows(emptyList())
         pendingCreators = emptyList()
         store.savePendingCreators(emptyList())
+        pendingRules = emptyList()
+        store.savePendingRules(emptyList())
         store.saveCreatorForm(null)
         collapsedCards = emptySet()
         lastSyncMessage = null
@@ -995,6 +1069,7 @@ class AppState(private val context: Context) {
         // Suggested creators added while the Mac was out of reach: before the list, so it already has them moved.
         sendPendingFollows(client)
         sendPendingCreators(client)
+        sendPendingRules(client)
         step("Checking for new videos…")
         // Vines and suggestions come with the short videos: listed every time, downloaded when short videos are.
         val manifestText = withContext(Dispatchers.IO) { client.manifest(SyncForms.All, vine = true, suggested = true) }

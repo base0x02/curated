@@ -120,7 +120,7 @@ enum Suggested {
         var result = DownloadResult()
         result.removed = clearWatched(platform, settings: settings)
         let keep = settings.suggested.count(platform)
-        let played = Set(PlayedStore.load().filter(\.value.played).keys)
+        let played = PlayedStore.playedIDs()
         let bookmarked = BookmarkStore.bookmarkedIDs()
         let unwatched = creatorFolders(platform, settings: settings).reduce(0) { total, folder in
             total + Library.videoFiles(in: folder).count { !played.contains($0.id) && !bookmarked.contains($0.id) }
@@ -186,7 +186,7 @@ enum Suggested {
 
     /// Trashes watched suggestions that aren't bookmarked, and the folders of creators left with no videos.
     private static func clearWatched(_ platform: Platform, settings: AppSettings) -> Int {
-        let played = Set(PlayedStore.load().filter(\.value.played).keys)
+        let played = PlayedStore.playedIDs()
         let bookmarked = BookmarkStore.bookmarkedIDs()
         let fm = FileManager.default
         var removed = 0

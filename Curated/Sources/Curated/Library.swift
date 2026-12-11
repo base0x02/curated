@@ -34,12 +34,7 @@ enum Library {
         let folder = folder(for: creator, form: form, settings: settings)
         let fm = FileManager.default
 
-        var meta: [String: Meta] = [:]
-        if let text = try? String(contentsOf: folder.appendingPathComponent("videos.jsonl"), encoding: .utf8) {
-            for line in text.split(separator: "\n") {
-                if let m = try? JSONDecoder().decode(Meta.self, from: Data(line.utf8)) { meta[m.id] = m }
-            }
-        }
+        let meta = metadata(in: folder)
 
         let views = viewCounts(in: folder)
         // A playlist's folder holds long videos only.
@@ -68,6 +63,43 @@ enum Library {
                               nickname: profile?.nickname.flatMap { $0.isEmpty ? nil : $0 },
                               avatar: fm.fileExists(atPath: avatar.path) ? avatar : nil,
                               videos: ordered, form: form)
+    }
+
+    /// Parsed videos.jsonl files, by path, with the size and date they had. The library is scanned whenever the app
+    /// comes to the front, and these files only grow, so each is parsed again only once it changes.
+    nonisolated(unsafe) private static var metaCache: [String: (size: Int, modified: Date, meta: [String: Meta])] = [:]
+    private static let metaCacheLock = NSLock()
+
+    /// A folder's videos.jsonl, by video id.
+    private static func metadata(in folder: URL) -> [String: Meta] {
+        let url = folder.appendingPathComponent("videos.jsonl")
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let size = values.fileSize, let modified = values.contentModificationDate else { return [:] }
+        if let cached = metaCacheLock.withLock({ metaCache[url.path] }), cached.size == size, cached.modified == modified {
+            return cached.meta
+        }
+        var meta: [String: Meta] = [:]
+        if let text = try? String(contentsOf: url, encoding: .utf8) {
+            let decoder = JSONDecoder()
+            for line in text.split(separator: "\n") {
+                if let m = try? decoder.decode(Meta.self, from: Data(line.utf8)) { meta[m.id] = m }
+            }
+        }
+        metaCacheLock.withLock { metaCache[url.path] = (size, modified, meta) }
+        return meta
+    }
+
+    /// Every video id in the download archives (archive.txt) of the library's folders.
+    static func archivedIDs(under library: URL) -> Set<String> {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
+        var ids: Set<String> = []
+        for folder in folders {
+            guard let text = try? String(contentsOf: folder.appendingPathComponent("archive.txt"), encoding: .utf8) else { continue }
+            for line in text.split(separator: "\n") {
+                if let id = line.split(separator: " ").last { ids.insert(String(id)) }
+            }
+        }
+        return ids
     }
 
     /// A playlist's videos in the playlist's order (order.json, saved by each download), newest first after those.

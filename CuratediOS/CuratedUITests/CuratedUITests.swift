@@ -89,7 +89,7 @@ final class CuratedUITests: XCTestCase {
         app.buttons["Queue"].tap()
         sleep(1)
         shot("14-queue")
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()  // the queue sheet's system ✕
 
         app.buttons["Back"].tap()
         XCTAssertTrue(app.otherElements["nowPlayingBar"].waitForExistence(timeout: 5)
@@ -424,13 +424,8 @@ extension CuratedUITests {
         shot("78-older-comes-here")
         app.alerts["Sent to Your Mac"].buttons["OK"].tap()
         sleep(1)
-        let plus = app.buttons["homeAddCreator"].firstMatch
-        XCTAssertTrue(plus.waitForExistence(timeout: 5))
-        shot("79-home-plus")
-        plus.tap()
-        XCTAssertTrue(app.textFields["field-input"].firstMatch.waitForExistence(timeout: 15))
-        shot("80-add-creator-from-home")
-        app.buttons["Cancel"].firstMatch.tap()
+        // Home has no Add Creator button any more (it's in Settings → Sync).
+        XCTAssertFalse(app.buttons["homeAddCreator"].firstMatch.exists)
         sleep(75)  // The Mac downloads it, and the sync started by its finishing fetches it.
         app.buttons["Settings"].firstMatch.tap()
         let arrived = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'new video'")).firstMatch

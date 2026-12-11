@@ -9,6 +9,12 @@ enum CreatorStatus: Equatable {
 
 @MainActor @Observable
 final class AppModel {
+    /// The app's one model. Views read it here rather than from the SwiftUI environment: a view SwiftUI rebuilds
+    /// outside the window's environment (toolbar and menu items, table cells) found no AppModel there and crashed the
+    /// app (2.4 (38) and 2.5 (39), "No Observable object of type AppModel found"). Observation still tracks what each
+    /// view's body reads, so views update as before.
+    static let shared = AppModel()
+
     var config = Config.load() {
         didSet { config.save() }
     }
@@ -46,35 +52,36 @@ final class AppModel {
     var runState = RunState.load()
     /// The saved history, with when each video's state last changed (for syncing with the phone).
     private(set) var playedMarks = PlayedStore.load() {
-        didSet { PlayedStore.save(playedMarks) }
+        didSet { JSONFile.save(playedMarks, to: Paths.played) }
     }
     /// IDs of videos that have been started at least once.
     private(set) var played: Set<String> = []
     /// Watch Later history, including removals (for syncing with the phone).
-    private(set) var watchLaterMarks = WatchLaterStore.load() {
-        didSet { WatchLaterStore.save(watchLaterMarks) }
+    private(set) var watchLaterMarks = JSONFile.read([String: WatchLaterMark].self, from: Paths.watchLater) ?? [:] {
+        didSet { JSONFile.save(watchLaterMarks, to: Paths.watchLater) }
     }
     /// Bookmarks, including removals (for syncing with the phone).
-    private(set) var bookmarkMarks = BookmarkStore.load() {
-        didSet { BookmarkStore.save(bookmarkMarks) }
+    private(set) var bookmarkMarks = JSONFile.read([String: WatchLaterMark].self, from: Paths.bookmarks) ?? [:] {
+        didSet { JSONFile.save(bookmarkMarks, to: Paths.bookmarks) }
     }
     /// Where each long video was left off (see `Playback.savePosition`).
     private(set) var positionMarks = PositionStore.load() {
-        didSet { PositionStore.save(positionMarks) }
+        didSet { JSONFile.save(positionMarks, to: Paths.positionMarks) }
     }
     /// Long videos picked by hand from a creator's older videos, and when.
-    private(set) var handPicked = HandPickedStore.load() {
-        didSet { HandPickedStore.save(handPicked) }
+    private(set) var handPicked = JSONFile.read([String: Date].self, from: Paths.handPicked) ?? [:] {
+        didSet { JSONFile.save(handPicked, to: Paths.handPicked) }
     }
     /// Videos exported for an iPod (Settings > iPod), and when: the sidebar's iPod list. Mac only, not synced.
-    private(set) var ipodExports = HandPickedStore.load(from: Paths.ipod) {
-        didSet { HandPickedStore.save(ipodExports, to: Paths.ipod) }
+    private(set) var ipodExports = JSONFile.read([String: Date].self, from: Paths.ipod) ?? [:] {
+        didSet { JSONFile.save(ipodExports, to: Paths.ipod) }
     }
     /// Called with the videos whose position just changed because of a phone, so a paused player can move there.
     @ObservationIgnored var onPositionsMerged: ((Set<String>) -> Void)?
     /// The long video last playing on any device.
-    private(set) var nowPlayingMark = NowPlayingMark.load() {
-        didSet { nowPlayingMark.save() }
+    private(set) var nowPlayingMark = JSONFile.read(NowPlayingMark.self, from: Paths.nowPlaying)
+        ?? NowPlayingMark(id: nil, at: Date(timeIntervalSince1970: 0)) {
+        didSet { JSONFile.save(nowPlayingMark, to: Paths.nowPlaying) }
     }
     /// A phone's newer now playing mark just arrived.
     @ObservationIgnored var onNowPlayingMerged: (() -> Void)?
@@ -90,6 +97,8 @@ final class AppModel {
     /// The running download's creators (plus one for Vine), and how many of them have finished.
     private(set) var downloadUnits = 0
     private(set) var downloadUnitsDone = 0
+    /// The Add Creator sheet in Creators & Downloads is open (its toolbar button, or File > Add Creator…).
+    var addingCreator = false
     /// The long-video picker (see LongPicker.swift), from its listing until its download finishes.
     var longPick: LongPick?
     var log: [String] = []
@@ -100,8 +109,8 @@ final class AppModel {
     @ObservationIgnored private var loadingDurations: Set<String> = []
 
     // Phone sync (see PhoneSync.swift)
-    var syncDevices = SyncStore.load() {
-        didSet { SyncStore.save(syncDevices) }
+    var syncDevices = JSONFile.read([SyncDevice].self, from: Paths.sync) ?? [] {
+        didSet { JSONFile.save(syncDevices, to: Paths.sync, pretty: true) }
     }
     /// Shown on the Mac while a phone can pair; nil otherwise.
     var pairingCode: String?
@@ -144,6 +153,7 @@ final class AppModel {
         reloadLibrary()
         updateSyncServer()
         checkSuggestedLeftovers()
+        pruneGoneMarks()
         #if DEBUG
         // Lets a test pair without clicking through the UI. Compiled out of release builds.
         if let code = ProcessInfo.processInfo.environment["CURATED_TEST_PAIRING_CODE"] { startPairing(code: code) }
@@ -171,6 +181,29 @@ final class AppModel {
         loadMissingDurations()
     }
 
+    /// Forgets marks for videos that left the library long ago (`SyncedMarks.pruned`), once per launch, so the mark
+    /// files stop growing forever. A watched mark stays while no download archive lists the video, so nothing watched
+    /// is ever fetched or suggested again.
+    private func pruneGoneMarks() {
+        let present = Set((libraries + longLibraries + vineLibraries + suggestedLibraries).flatMap(\.videos).map(\.id))
+        let library = settings.libraryURL
+        Task {
+            let archived = await Task.detached(priority: .utility) { Library.archivedIDs(under: library) }.value
+            let played = SyncedMarks.pruned(playedMarks, present: present) { id, mark in mark.played && !archived.contains(id) }
+            if played.count != playedMarks.count {
+                DownloadLog.info("Forgot \(playedMarks.count - played.count) watched marks for videos gone over 180 days and archived")
+                playedMarks = played
+                self.played = Set(played.filter(\.value.played).keys)
+            }
+            let watchLater = SyncedMarks.pruned(watchLaterMarks, present: present)
+            if watchLater.count != watchLaterMarks.count { watchLaterMarks = watchLater }
+            let bookmarks = SyncedMarks.pruned(bookmarkMarks, present: present)
+            if bookmarks.count != bookmarkMarks.count { bookmarkMarks = bookmarks }
+            let positions = SyncedMarks.pruned(positionMarks, present: present)
+            if positions.count != positionMarks.count { positionMarks = positions }
+        }
+    }
+
     /// A video's length in seconds, or nil while it's still being read from the file.
     func duration(of video: Video) -> TimeInterval? {
         video.duration.map(TimeInterval.init) ?? loadedDurations[video.id]
@@ -186,8 +219,14 @@ final class AppModel {
         guard !missing.isEmpty else { return }
         loadingDurations.formUnion(missing.map(\.id))
         Task {
-            for video in missing {
-                loadedDurations[video.id] = await Library.duration(of: video)
+            // Assigned in batches: each change redraws everything that shows a length.
+            var batch: [String: TimeInterval] = [:]
+            for (i, video) in missing.enumerated() {
+                batch[video.id] = await Library.duration(of: video)
+                if batch.count == 50 || i == missing.count - 1 {
+                    loadedDurations.merge(batch) { _, new in new }
+                    batch = [:]
+                }
             }
         }
     }
@@ -385,8 +424,7 @@ final class AppModel {
     /// Keeps the newest position of each video. One saved before the video was last marked watched is cleared, so a
     /// watched video starts from the top on every device. Returns the merged marks for the phone.
     func mergePositions(_ incoming: [String: PositionMark]) -> [String: PositionMark] {
-        var marks = positionMarks
-        for (id, mark) in incoming where mark.supersedes(marks[id]) { marks[id] = mark }
+        var marks = SyncedMarks.merge(positionMarks, incoming)
         for (id, mark) in marks where mark.seconds != nil {
             if let played = playedMarks[id], played.played, played.at >= mark.at {
                 marks[id] = PositionMark(seconds: nil, at: played.at)
@@ -436,10 +474,7 @@ final class AppModel {
 
     /// Like `mergePlayed`, for Watch Later.
     func mergeWatchLater(_ incoming: [String: WatchLaterMark]) -> [String: WatchLaterMark] {
-        var marks = watchLaterMarks
-        for (id, mark) in incoming where mark.at > (marks[id]?.at ?? .distantPast) {
-            marks[id] = mark
-        }
+        let marks = SyncedMarks.merge(watchLaterMarks, incoming)
         if marks != watchLaterMarks { watchLaterMarks = marks }
         return marks
     }
@@ -489,10 +524,7 @@ final class AppModel {
 
     /// Like `mergePlayed`, for bookmarks.
     func mergeBookmarks(_ incoming: [String: WatchLaterMark]) -> [String: WatchLaterMark] {
-        var marks = bookmarkMarks
-        for (id, mark) in incoming where mark.at > (marks[id]?.at ?? .distantPast) {
-            marks[id] = mark
-        }
+        let marks = SyncedMarks.merge(bookmarkMarks, incoming)
         if marks != bookmarkMarks { bookmarkMarks = marks }
         return marks
     }
@@ -572,10 +604,7 @@ final class AppModel {
 
     /// Takes the newer of each video's state from the phone and the Mac. Returns the merged history.
     func mergePlayed(_ incoming: [String: PlayedMark]) -> [String: PlayedMark] {
-        var marks = playedMarks
-        for (id, mark) in incoming where mark.at > (marks[id]?.at ?? .distantPast) {
-            marks[id] = mark
-        }
+        let marks = SyncedMarks.merge(playedMarks, incoming)
         if marks != playedMarks {
             playedMarks = marks
             played = Set(marks.filter(\.value.played).keys)
@@ -589,9 +618,10 @@ final class AppModel {
 
     /// The files `deleteOldVideos` would remove.
     func oldVideos() -> [URL] {
-        config.creators.filter { !$0.playlist && !$0.keepsByCount }.flatMap {
+        let bookmarked = bookmarkedIDs
+        return config.creators.filter { !$0.playlist && !$0.keepsByCount }.flatMap {
             Library.videos(in: Library.folder(for: $0.id, settings: config.settings),
-                           olderThan: Library.cutoff(for: $0), keeping: bookmarkedIDs)
+                           olderThan: Library.cutoff(for: $0), keeping: bookmarked)
         }
     }
 
@@ -1209,6 +1239,9 @@ let playlistCard = "playlists"
 
 @MainActor @Observable
 final class Playback {
+    /// The app's one player, read by views like `AppModel.shared` and for the same reason.
+    static let shared = Playback(model: .shared)
+
     let player = AVPlayer()
     private let model: AppModel
     private(set) var queue: [Video] = []
@@ -1568,6 +1601,14 @@ final class Playback {
     func seek(to seconds: TimeInterval) {
         currentTime = seconds
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    /// Moves `seconds` back or ahead in the loaded video, staying inside it.
+    func skip(by seconds: TimeInterval) {
+        guard current != nil else { return }
+        let length = player.currentItem?.duration.seconds ?? 0
+        let end = length.isFinite && length > 1 ? length - 1 : .greatestFiniteMagnitude
+        seek(to: min(max(0, currentTime + seconds), end))
     }
 
     /// 1× → 1.5× → 2× → 1×.

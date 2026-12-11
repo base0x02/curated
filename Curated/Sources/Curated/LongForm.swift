@@ -32,7 +32,7 @@ struct LongPlayerPane: View {
 /// The loaded queue as wide rows with room for titles and descriptions, over the bottom half of the player.
 /// Clicking a video plays it and closes the panel.
 struct UpNextPanel: View {
-    @Environment(Playback.self) private var playback
+    private var playback: Playback { .shared }
     let close: () -> Void
 
     var body: some View {
@@ -91,7 +91,7 @@ struct UpNextPanel: View {
 
 /// A long video in a list: the thumbnail, then its title, creator, description and details.
 struct LongVideoRow: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     let video: Video
     let isCurrent: Bool
     let showCreator: Bool
@@ -119,7 +119,7 @@ struct LongVideoRow: View {
 
 /// "Watched · 3 days ago · 1.2M views", with Watch Later and bookmark marks.
 struct LongVideoMeta: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     let video: Video
     /// Shown in bold after the view count, while managing videos.
     var size: Int64? = nil
@@ -158,10 +158,10 @@ struct LongVideoMeta: View {
 /// A long video's 16:9 thumbnail with rounded corners: its length in the bottom-right corner, a red bar for how far
 /// it's been watched, and dimmed once it has been.
 struct LongThumbnail: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     let video: Video
     var isCurrent = false
-    var cornerRadius: CGFloat = 10
+    var cornerRadius: CGFloat = Radius.tile
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -194,7 +194,7 @@ struct LongThumbnail: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
-                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: Radius.badge, style: .continuous))
                         .padding(.trailing, 6)
                         .padding(.bottom, model.progress(of: video) == nil ? 6 : 10)
                 }
@@ -211,13 +211,13 @@ struct LongThumbnail: View {
 
 /// Shown over the player when a long video ends with autoplay off: what's next, to play or skip.
 struct UpNextCard: View {
-    @Environment(Playback.self) private var playback
+    private var playback: Playback { .shared }
     let next: Video
 
     var body: some View {
         VStack(spacing: 12) {
             Text("Up Next").font(.headline).foregroundStyle(.secondary)
-            LongThumbnail(video: next, cornerRadius: 12)
+            LongThumbnail(video: next, cornerRadius: Radius.tile)
                 .frame(width: 300)
             Text(next.displayTitle)
                 .font(.title3.weight(.semibold))
@@ -237,7 +237,7 @@ struct UpNextCard: View {
             .controlSize(.large)
         }
         .padding(24)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .environment(\.colorScheme, .dark)
     }
 }
@@ -245,8 +245,8 @@ struct UpNextCard: View {
 /// A long-video creator from the sidebar: a gallery of their videos. Picking one hides the gallery and plays it; the
 /// back button (or the video ending, with autoplay off) brings the gallery back.
 struct LongCreatorView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Playback.self) private var playback
+    private var model: AppModel { .shared }
+    private var playback: Playback { .shared }
     let library: CreatorLibrary
     @State private var showGallery = true
     /// Shows a delete button on each thumbnail and each video's file size.
@@ -285,7 +285,7 @@ struct LongCreatorView: View {
                     if managing { showGallery = true }
                 }
                 Divider()
-                MarkAllMenuItems(library: library)
+                MarkAllMenuItems(model: model, library: library)
             } label: {
                 Label("Manage", systemImage: managing ? "checklist.checked" : "checklist")
             }
@@ -401,7 +401,7 @@ struct GalleryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LongThumbnail(video: video, isCurrent: isCurrent, cornerRadius: 12)
+            LongThumbnail(video: video, isCurrent: isCurrent, cornerRadius: Radius.tile)
                 .overlay(alignment: .topTrailing) {
                     if let onDelete {
                         Button(action: onDelete) {
@@ -439,7 +439,7 @@ struct GalleryCard: View {
 /// The long sidebar's last card: one row per YouTube playlist, with its icon, name, how many videos are watched and
 /// unwatched, and its length. A row opens the playlist's gallery.
 struct PlaylistsCard: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     let playlists: [CreatorLibrary]
     @Binding var selection: SidebarItem?
     @AppStorage("playlistsExpanded") private var expanded = true
@@ -505,14 +505,14 @@ struct PlaylistsCard: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 5)
-            .background(selected ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(selected ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("\(playlist.displayName) · \(unwatched) unwatched")
         .contextMenu {
             OpenCreatorButton(creator: playlist.creator)
-            MarkAllMenuItems(library: playlist)
+            MarkAllMenuItems(model: model, library: playlist)
         }
     }
 }
@@ -540,8 +540,8 @@ struct PlaylistThumbnail: View {
 /// Long videos' Latest as a grid, like a creator's gallery: the unwatched Suggestions first, then every other long
 /// video newest first (AppModel.latestVideos). Picking one plays the list from there; All Videos comes back.
 struct LatestGalleryView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Playback.self) private var playback
+    private var model: AppModel { .shared }
+    private var playback: Playback { .shared }
     let category: UUID?
     @State private var showGallery = true
 
@@ -596,7 +596,7 @@ struct LatestGalleryView: View {
                         .font(.system(size: 26, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 56, height: 56)
-                        .background(Color.logoRed.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Color.logoRed.gradient, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title).font(.title2.weight(.bold))
                         Text("\(videos.count) unwatched · " + formatLength(model.totalDuration(videos)))

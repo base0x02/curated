@@ -14,6 +14,28 @@ struct HomeView: View {
                     SyncProgressRow().padding(.horizontal, 4)
                 }
 
+                // Watch Later and Bookmarks as pills at the end of the Watch heading, as in the sidebar, rather than a
+                // row of their own; each while something is saved. (Sideways the tiles are in the bar, so only the pills.)
+                let hasSaved = !app.watchLaterVideos(app.form).isEmpty || !app.bookmarkedVideos(app.form).isEmpty
+                if !sideways || hasSaved { HStack {
+                    if !sideways {
+                        Text("WATCH")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                    }
+                    Spacer()
+                    if !app.watchLaterVideos(app.form).isEmpty {
+                        SavedButton(symbol: "arrowshape.bounce.forward", title: "Watch Later",
+                                    mode: app.form == .short ? .watchLater : .longWatchLater, onPick: playSaved, compact: true)
+                            .accessibilityIdentifier("watchLaterRow")
+                    }
+                    if !app.bookmarkedVideos(app.form).isEmpty {
+                        SavedButton(symbol: "bookmark.fill", title: "Bookmarks",
+                                    mode: app.form == .short ? .bookmarks : .longBookmarks, onPick: playSaved, compact: true)
+                            .accessibilityIdentifier("bookmarksRow")
+                    }
+                } }
                 if !sideways { HStack(spacing: 10) {
                     if app.form == .short {
                         // What Automix will play: bookmarked videos stay out of it.
@@ -40,25 +62,6 @@ struct HomeView: View {
                         }
                     }
                 } }
-
-                // Watch Later and Bookmarks as small square icon buttons on the right, each while something is saved.
-                let laterCount = app.watchLaterVideos(app.form).count
-                let bookmarkCount = app.bookmarkedVideos(app.form).count
-                if laterCount > 0 || bookmarkCount > 0 {
-                    HStack(spacing: 10) {
-                        Spacer()
-                        if laterCount > 0 {
-                            SavedButton(symbol: "arrowshape.bounce.forward", title: "Watch Later",
-                                        mode: app.form == .short ? .watchLater : .longWatchLater, onPick: playSaved)
-                                .accessibilityIdentifier("watchLaterRow")
-                        }
-                        if bookmarkCount > 0 {
-                            SavedButton(symbol: "bookmark.fill", title: "Bookmarks",
-                                        mode: app.form == .short ? .bookmarks : .longBookmarks, onPick: playSaved)
-                                .accessibilityIdentifier("bookmarksRow")
-                        }
-                    }
-                }
 
                 Text("CREATORS")
                     .font(.footnote.weight(.medium))
@@ -127,18 +130,8 @@ struct HomeView: View {
             if sideways {
                 ToolbarItemGroup(placement: .topBarTrailing) { barMixButtons }
             }
-            if app.pairing != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        router.addingCreator = true
-                    } label: {
-                        Label("Add Creator", systemImage: "plus")
-                    }
-                    .tint(.primary)
-                    .accessibilityIdentifier("homeAddCreator")
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) { FormSwitchButton() }
+                .keptOnBar()
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     router.settingsShown = true
@@ -197,22 +190,6 @@ struct HomeView: View {
     }
 }
 
-extension View {
-    /// The rounded, faintly lit panel behind the tiles and creator cards.
-    /// Liquid Glass on iOS 26 (a frosted material before), over the drifting color behind Home.
-    @ViewBuilder func cardBackground() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        if #available(iOS 26, *) {
-            glassEffect(.regular, in: shape)
-                .contentShape(shape)
-        } else {
-            background(.ultraThinMaterial, in: shape)
-                .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
-                .contentShape(shape)
-        }
-    }
-}
-
 extension Color {
     /// The red and cyan of the Curated logo (its dark-mode artwork).
     static let logoRed = Color(red: 0xE3 / 255, green: 0x31 / 255, blue: 0x51 / 255)
@@ -236,14 +213,16 @@ struct WatchTile: View {
     let action: () -> Void
 
     var body: some View {
-        let onFill = Color(.systemBackground)
-        HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(selected ? onFill : tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(selected ? onFill : .primary)
-                Text(subtitle).font(.footnote).lineLimit(1)
-                    .foregroundStyle(selected ? AnyShapeStyle(onFill.opacity(0.75)) : AnyShapeStyle(.secondary))
+        // The icon beside the words; in a narrow tile (iPhone Duo's sidebar), above them, so the words keep the tile's
+        // whole width rather than being cut short.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                icon
+                words
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                icon
+                words
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -254,6 +233,22 @@ struct WatchTile: View {
         .accessibilityValue(subtitle)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+
+    private var onFill: Color { Color(.systemBackground) }
+
+    private var icon: some View {
+        Image(systemName: symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(selected ? onFill : tint)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.title2.weight(.semibold)).lineLimit(1)
+                .foregroundStyle(selected ? onFill : .primary)
+            Text(subtitle).font(.footnote).lineLimit(1)
+                .foregroundStyle(selected ? AnyShapeStyle(onFill.opacity(0.75)) : AnyShapeStyle(.secondary))
+        }
+        .fixedSize()
+    }
 }
 
 /// A tile's glass card, or a solid fill of `fill` (its selected look).
@@ -262,7 +257,7 @@ private struct TileBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         if let fill {
-            let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
             content.background(fill, in: shape).contentShape(shape)
         } else {
             content.cardBackground()
@@ -278,16 +273,30 @@ struct SavedButton: View {
     let title: String
     let mode: PlaybackMode
     let onPick: (PlaybackMode, [Video], Int) -> Void
+    /// A small pill with the icon and how many, for a section heading (the wide layout's sidebar), instead of a square.
+    var compact = false
     @State private var showList = false
 
     var body: some View {
         let videos = mode.isBookmarks ? app.bookmarkedVideos(mode.form) : app.watchLaterVideos(mode.form)
         Button { showList = true } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 21, weight: .semibold))
+            if compact {
+                HStack(spacing: 5) {
+                    Image(systemName: symbol).font(.footnote.weight(.semibold))
+                    Text("\(videos.count)").font(.footnote.weight(.semibold)).monospacedDigit()
+                }
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 52, height: 52)
-                .modifier(SquareGlass())
+                .padding(.horizontal, 10)
+                .frame(minHeight: 30)
+                .background(.fill.tertiary, in: Capsule())
+                .contentShape(Capsule())
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 52, height: 52)
+                    .modifier(SquareGlass())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -306,14 +315,10 @@ struct SavedButton: View {
 /// The 52pt squares' glass, with smaller corners than the cards'.
 private struct SquareGlass: ViewModifier {
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
-        if #available(iOS 26, *) {
-            content.glassEffect(.regular.interactive(), in: shape).contentShape(shape)
-        } else {
-            content.background(.ultraThinMaterial, in: shape)
-                .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
-                .contentShape(shape)
-        }
+        let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+        content.background(.ultraThinMaterial, in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
+            .contentShape(shape)
     }
 }
 
@@ -518,26 +523,14 @@ struct MixPicker: View {
 }
 
 extension View {
-    /// The mix picker's panel: glass, or a material before iOS 26.
-    @ViewBuilder func popupBackground() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
-        if #available(iOS 26, *) {
-            glassEffect(.regular, in: shape)
-        } else {
-            background(.regularMaterial, in: shape)
-                .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
-                .shadow(color: .black.opacity(0.2), radius: 30, y: 10)
-        }
+    /// The mix picker's panel.
+    func popupBackground() -> some View {
+        glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.popup, style: .continuous))
     }
 
-    /// The mix picker's round toggles: glass, or a material before iOS 26.
-    @ViewBuilder func pickerCircleBackground() -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular.interactive(), in: Circle())
-        } else {
-            background(.thinMaterial, in: Circle())
-                .overlay { Circle().strokeBorder(Color.primary.opacity(0.08)) }
-        }
+    /// The mix picker's round toggles.
+    func pickerCircleBackground() -> some View {
+        glassEffect(.regular.interactive(), in: Circle())
     }
 
     /// A tap runs `action`; holding (when `hold` is set) runs `hold` instead, with a haptic tap. VoiceOver gets the
@@ -663,7 +656,7 @@ struct CreatorCard: View {
                             .font(.body.weight(.medium))
                             .foregroundStyle(caughtUp == 0 ? AnyShapeStyle(.tertiary) : showCaughtUp ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                             .frame(width: 32, height: 32)
-                            .background(showCaughtUp ? Color.logoRed : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .background(showCaughtUp ? Color.logoRed : .clear, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                             .frame(width: 34, height: 44)
                     }
                     .buttonStyle(.plain)
@@ -676,15 +669,7 @@ struct CreatorCard: View {
                     if suggested {
                         mixButton("shuffle", .automix(nil, picked: [suggestedCard]), label: "Suggested Automix")
                     }
-                    if let category {
-                        if form == .short {
-                            mixButton("shuffle", .automix(category), label: "\(title) Automix")
-                            mixButton("star", .top(category), label: "\(title) Top \(PlaybackMode.topCountCategory)")
-                        } else {
-                            mixButton("clock", .latest(category), label: "\(title) Latest")
-                            mixButton("shuffle", .longAutomix(category), label: "\(title) Automix")
-                        }
-                    }
+                    // A category's own mixes come from holding the Automix or Top tile and picking its card.
                 }
                 .fixedSize()
             }
@@ -890,7 +875,8 @@ struct CreatorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let library, !library.videos.isEmpty {
-                Menu("Mark All", systemImage: "ellipsis.circle") { MarkAllButtons(library: library) }
+                // Not the ellipsis, which Apple keeps for the system's overflow menu.
+                Menu("Mark All", systemImage: "checklist") { MarkAllButtons(library: library) }
             }
         }
         .safeAreaInset(edge: .bottom) { NowPlayingBar() }
@@ -914,7 +900,7 @@ struct NowPlayingBar: View {
                 }
                 // Wide for a long video, tall for a short one.
                 .frame(width: video.isLong ? 64 : 36, height: video.isLong ? 36 : 64)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Now Playing · \(app.library(video.creator, form: video.isLong ? .long : .short)?.creator.displayName ?? "@\(creatorHandle(video.creator))")")
@@ -943,7 +929,7 @@ struct NowPlayingBar: View {
             .padding(.leading, 8)
             .padding(.trailing, 6)
             .padding(.vertical, 6)
-            .glassBackground(in: RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: true)
+            .glassBackground(in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous), interactive: true)
             .contentShape(Rectangle())
             .onTapGesture { router.open(.player(mode)) }
             .padding(.horizontal, 12)
@@ -981,10 +967,16 @@ private struct BarMixButton: View {
 }
 
 extension ToolbarContent {
-    /// No glass behind an item that isn't a button (the wordmark), on iOS 26 and later.
-    @ToolbarContentBuilder func hidingSharedBackground() -> some ToolbarContent {
-        if #available(iOS 26, *) {
-            sharedBackgroundVisibility(.hidden)
+    /// No glass behind an item that isn't a button (the wordmark).
+    func hidingSharedBackground() -> some ToolbarContent {
+        sharedBackgroundVisibility(.hidden)
+    }
+
+    /// Last to go into the system's overflow menu when the bar runs out of room (the Short | Long mark, beside a wide
+    /// holiday wordmark).
+    @ToolbarContentBuilder func keptOnBar() -> some ToolbarContent {
+        if #available(iOS 27.0, *) {
+            visibilityPriority(.high)
         } else {
             self
         }
@@ -998,15 +990,23 @@ struct FormSwitchButton: View {
 
     var body: some View {
         let other: VideoForm = app.form == .short ? .long : .short
+        // A title as well as the mark, as Apple asks of toolbar items: the system uses it in the overflow menu, and an
+        // item with both can stand in iPhone Duo's toolbar down the side.
         Button {
             withAnimation(.snappy) { app.form = other }
         } label: {
-            CuratedMark(kind: other == .long ? .long : .short, height: 22)
-                .frame(minWidth: 32, minHeight: 32)
-                .contentShape(Rectangle())
+            Label {
+                Text(other == .long ? "Long Videos" : "Short Videos")
+            } icon: {
+                Image(other == .long ? "MarkLong" : "MarkShort")
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 22)
+            }
+            // Just the mark; the title is still there for VoiceOver and the overflow menu.
+            .labelStyle(.iconOnly)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(other == .long ? "Long videos" : "Short videos")
         .accessibilityIdentifier("formSwitch")
     }
 }

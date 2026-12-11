@@ -54,8 +54,6 @@ final class PhoneMode {
         let size = CGSize(width: screenSize.width + frameExtra, height: screenSize.height + frameExtra)
 
         let root = PhoneView(toggleTimeLimit: toggleTimeLimit)
-            .environment(model)
-            .environment(playback)
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: size)
 
@@ -228,12 +226,7 @@ private struct WindowResizeCorner: NSViewRepresentable {
         }
 
         override func resetCursorRects() {
-            let cursor: NSCursor
-            if #available(macOS 15, *) {
-                cursor = .frameResize(position: trailing ? .bottomRight : .bottomLeft, directions: .all)
-            } else {
-                cursor = .crosshair
-            }
+            let cursor = NSCursor.frameResize(position: trailing ? .bottomRight : .bottomLeft, directions: .all)
             // Only over the frame, row by row, so the cursor doesn't change over the screen.
             let step: CGFloat = 2
             var y = bounds.minY
@@ -285,8 +278,8 @@ private struct WindowResizeCorner: NSViewRepresentable {
 /// of Back and the title), the Mac player's column of buttons down the right, and at the bottom the creator, caption
 /// and scrubber, over a fade.
 struct PhoneScreen: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Playback.self) private var playback
+    private var model: AppModel { .shared }
+    private var playback: Playback { .shared }
     let screenSize: CGSize
     let toggleTimeLimit: EnvironmentAction?
     @State private var showQueue = false
@@ -434,7 +427,7 @@ struct PhoneScreen: View {
             .background {
                 // Blue glass while a time-limited mix counts down.
                 if playback.timeLimitMinutes != nil {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.clear)
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(.clear)
                         .glassCapsule(tint: .accentColor)
                 }
             }
@@ -552,7 +545,7 @@ struct PhoneScreen: View {
         }
         .multilineTextAlignment(.center)
         .padding(26)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .padding(28)
     }
 }
@@ -583,7 +576,7 @@ struct PhoneIconButton: View {
 
 /// "12 unwatched · 23:41 left", as on the phones. Its own view so the ticking clock only redraws this.
 private struct PhoneQueueSummary: View {
-    @Environment(Playback.self) private var playback
+    private var playback: Playback { .shared }
 
     var body: some View {
         let timeLimited = playback.timeLimitMinutes != nil
@@ -596,7 +589,7 @@ private struct PhoneQueueSummary: View {
 
 /// A thin seek bar that thickens while dragged, with the time over it, as on the phones.
 private struct PhoneScrubBar: View {
-    @Environment(Playback.self) private var playback
+    private var playback: Playback { .shared }
     let length: TimeInterval
     @State private var scrubbing: TimeInterval?
     @State private var wasPlaying = false
@@ -648,8 +641,8 @@ private struct PhoneScrubBar: View {
 /// Up Next, sliding up from the bottom of the phone like the iPhone app's sheet. Half height at first; drag the grabber
 /// up for the full height, or down (or click above it) to put it away.
 private struct PhoneQueueSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Playback.self) private var playback
+    private var model: AppModel { .shared }
+    private var playback: Playback { .shared }
     let screenHeight: CGFloat
     let close: () -> Void
     @State private var large = false

@@ -27,12 +27,14 @@ enum IPodModel: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// The frame a mix of (portrait) short videos is filled and cropped to, and whether it's then turned 270° clockwise (top to the left, as HandBrake's 270°) so it
-    /// fills the nano's screen held sideways.
-    var mixFrame: (width: Int, height: Int, rotate: Bool) {
-        switch self {
-        case .nano7: (240, 432, true)
-        case .classic: (320, 560, false)
+    /// The frame a mix of (portrait) short videos is filled and cropped to, and whether it's then turned 270° clockwise
+    /// (top to the left, as HandBrake's 270°) so it fills the screen held sideways. Both screens are landscape and
+    /// never turn: the nano's is always used sideways; the classic's (320×240) either way, by `classic`.
+    func mixFrame(_ classic: IPodClassicMix) -> (width: Int, height: Int, rotate: Bool) {
+        switch (self, classic) {
+        case (.nano7, _): (240, 432, true)
+        case (.classic, .sideways): (240, 320, true)
+        case (.classic, .crop): (320, 240, false)
         }
     }
 
@@ -44,9 +46,33 @@ enum IPodModel: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var mixSizeLabel: String {
-        let f = mixFrame
-        return f.rotate ? "\(f.height)×\(f.width), turned on its side" : "\(f.width)×\(f.height)"
+    func mixSizeLabel(_ classic: IPodClassicMix) -> String {
+        let f = mixFrame(classic)
+        return f.rotate ? "\(f.height)×\(f.width), turned on its side" : "\(f.width)×\(f.height), cropped"
+    }
+}
+
+/// How an iPod classic's mix fills its landscape screen with tall short videos.
+enum IPodClassicMix: String, Codable, CaseIterable, Identifiable {
+    /// Turned on its side, to watch with the iPod held sideways: most of each video shows.
+    case sideways
+    /// A landscape band from the middle of each video, to watch held upright: much of the top and bottom is cut.
+    case crop
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .sideways: "On Its Side"
+        case .crop: "Cropped"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .sideways: "Hold the iPod sideways. Most of each video shows, filling the screen."
+        case .crop: "Hold the iPod upright. A band from the middle of each video shows; much of the top and bottom is cut."
+        }
     }
 }
 
@@ -118,7 +144,7 @@ final class IPodExporter {
             var done: TimeInterval = 0
             var segments: [URL] = []
             var exported: [Video] = []
-            let frame = ipod.mixFrame
+            let frame = ipod.mixFrame(model.settings.ipodClassicMix)
             for (i, (video, length)) in clips.enumerated() {
                 guard !(runner?.isCancelled ?? true) else { break }
                 detail = "Video \(i + 1) of \(clips.count) · " + (model.library(for: video.creator)?.displayName ?? "")
@@ -238,6 +264,52 @@ final class IPodExporter {
         kind = nil
         encodingStarted = nil
         runner = nil
+        if let first = lastOutputs.first { syncITunes(first.deletingLastPathComponent()) }
+    }
+
+    /// When the export folder is on another Mac's share (the iTunes library's "Automatically Add to iTunes" folder),
+    /// asks that Mac over ssh to run `~/Library/Scripts/Sync iPod.scpt`: it waits for iTunes to import the new videos,
+    /// then syncs the iPod if one is connected. Nothing waits on it, and anything that goes wrong is only logged.
+    private func syncITunes(_ folder: URL) {
+        guard let host = Self.shareHost(folder) else { return }
+        let saved = message
+        DownloadLog.info("iPod: asking \(host) to sync the iPod once iTunes has imported the new videos")
+        Task {
+            var output: [String] = []
+            let status = await ProcessRunner().run("/usr/bin/ssh", [
+                "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host,
+                "osascript ~/Library/Scripts/\"Sync iPod.scpt\"",
+            ]) { line in
+                if !line.isEmpty { output.append(line) }
+                return true
+            }
+            guard status == 0 else {
+                DownloadLog.error("iPod: couldn't run Sync iPod on \(host) (exit \(status)): \(output.joined(separator: " "))")
+                return
+            }
+            let said = output.last ?? ""
+            DownloadLog.info("iPod: \(host): \(said)")
+            // Unless another export has started since, say how it went under this one's result.
+            if !said.isEmpty, !isRunning, message == saved { message = [saved, said].compactMap { $0 }.joined(separator: " ") }
+        }
+    }
+
+    /// `user@host` for a folder on an SMB share (mounted from "//user@host/share"), else nil.
+    static func shareHost(_ folder: URL) -> String? {
+        var fs = statfs()
+        guard statfs(folder.path, &fs) == 0 else { return nil }
+        func string<T>(_ tuple: T) -> String {
+            withUnsafeBytes(of: tuple) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        }
+        guard string(fs.f_fstypename) == "smbfs" else { return nil }
+        // "//user;DOMAIN@host/share", the user and domain optional.
+        let from = string(fs.f_mntfromname)
+        guard from.hasPrefix("//"), let server = from.dropFirst(2).split(separator: "/").first else { return nil }
+        let parts = server.split(separator: "@", maxSplits: 1)
+        let host = String(parts.last ?? "")
+        guard !host.isEmpty else { return nil }
+        guard parts.count == 2, let user = parts[0].split(separator: ";").last?.removingPercentEncoding else { return host }
+        return "\(user)@\(host)"
     }
 
     private func fail(_ text: String) {
@@ -306,7 +378,7 @@ final class IPodExporter {
 /// Settings > iPod, in the Downloads section's cards: the export's status up top, which iPod, the export folder,
 /// then a Video Mix and Long Videos card, each with its own Export button.
 struct IPodSettings: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     @State private var exporter = IPodExporter.shared
     /// Whether the export folder is there, checked each time the section opens and when it's changed.
     @State private var folderOK = false
@@ -404,11 +476,11 @@ struct IPodSettings: View {
         }
         .padding(20)
         .background {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
                 .fill(LinearGradient(colors: [Color.pink.opacity(0.28), Color.purple.opacity(0.1)],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.pink.opacity(0.35))
+                    RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Color.pink.opacity(0.35))
                 }
         }
     }
@@ -442,7 +514,7 @@ struct IPodSettings: View {
         .card()
         .overlay {
             if !folderOK {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.red, lineWidth: 2)
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.red, lineWidth: 2)
             }
         }
     }
@@ -468,6 +540,25 @@ struct IPodSettings: View {
                     .frame(width: 200)
                 Stepper("Minutes", value: $model.settings.ipodMixMinutes, in: 5...180, step: 5)
                     .labelsHidden()
+            }
+
+            if model.settings.ipodModel == .classic {
+                Divider()
+                HStack(spacing: 14) {
+                    SettingsIcon(symbol: "rectangle.landscape.rotate", tint: .blue, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Fit to Screen").font(.body.weight(.medium))
+                        Text(model.settings.ipodClassicMix.detail).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(2, reservesSpace: true)
+                    }
+                    Spacer(minLength: 12)
+                    Picker("Fit to Screen", selection: $model.settings.ipodClassicMix) {
+                        ForEach(IPodClassicMix.allCases) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
             }
 
             Divider()
@@ -629,7 +720,7 @@ private struct IPodTile: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ipod.name).font(.body.weight(.medium))
                     Text(ipod.generation).font(.caption).foregroundStyle(.secondary)
-                    Text("Mix: \(ipod.mixSizeLabel)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("Mix: \(ipod.mixSizeLabel(AppModel.shared.settings.ipodClassicMix))").font(.caption2).foregroundStyle(.tertiary)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
@@ -638,7 +729,7 @@ private struct IPodTile: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             .card(highlighted: isOn)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.card))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -757,7 +848,7 @@ struct SidebarIPodBar: View {
 
 /// Every long video, grouped by creator, to pick one or more to export. Clicking a row picks it or drops it.
 private struct LongVideoChooser: View {
-    @Environment(AppModel.self) private var model
+    private var model: AppModel { .shared }
     @Environment(\.dismiss) private var dismiss
     @Binding var picked: [String]
     @State private var search = ""
@@ -834,7 +925,7 @@ private struct LongVideoChooser: View {
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(isOn ? Color.accentColor : Color.secondary.opacity(0.5))
-                LongThumbnail(video: video, cornerRadius: 6)
+                LongThumbnail(video: video, cornerRadius: Radius.small)
                     .frame(width: 112)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(video.displayTitle).lineLimit(2)
