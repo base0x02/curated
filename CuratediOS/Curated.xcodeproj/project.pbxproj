@@ -8,17 +8,23 @@
 
 /* Begin PBXBuildFile section */
 		06AF18B470A4E8125CEC8E1A /* WideDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBAC28833A3436F07295E553 /* WideDetails.swift */; };
+		12989059F6164BC443F273DF /* PythonBridge.c in Sources */ = {isa = PBXBuildFile; fileRef = 2640131587364CEB1AD971FC /* PythonBridge.c */; };
 		154284AB895FA77533C5371A /* Styling.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E8B5A2D4D8F9001264F4D64 /* Styling.swift */; };
 		1BD8319CF6797936BF3EBEE4 /* Curated-Christmas.icon in Resources */ = {isa = PBXBuildFile; fileRef = D7A13D53699B0ACC22BF0497 /* Curated-Christmas.icon */; };
 		1D4BEB40882F26ECE8D7D4C7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C8F6CCF3E7A32766C74EA362 /* Assets.xcassets */; };
 		1DE7CFDB79D6C72548A9AFE0 /* CuratedApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8645583B3F8FD2265522CF /* CuratedApp.swift */; };
 		20E1186B5879A9936AA06B35 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDBDE56D6EAAE6E4F4556015 /* Model.swift */; };
+		267AC1CB54530947513243F4 /* Python.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7819515C2E75E7EC1ACB11E6 /* Python.swift */; };
+		29FF601998D6AEF94AD38439 /* PhoneDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA8A5949D927C34485FCB670 /* PhoneDownloader.swift */; };
 		2BFD72F3890A228B1F557EEB /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FBB185E92348E49B9B439E6 /* Store.swift */; };
+		33412543838E969436E0F1A1 /* Python.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = FB88FB0CC40B7A9963C1B193 /* Python.xcframework */; };
 		370A737A89F3DD4B6A9D272C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0673EA1CE699477D7811FB5 /* SettingsView.swift */; };
 		3B76DA2F87BEFF11788254A6 /* LilitaOne-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 38F7B25C0FE11D496E641AE9 /* LilitaOne-OFL.txt */; };
 		414927CA1F4C0982C277B7C7 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B32F6E38E7AF952DF3D26F0 /* AppState.swift */; };
 		462D5C3354B7C7736CCD677C /* Queues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C14E302F4B2D68A61CB4AC2 /* Queues.swift */; };
 		49762F629F9731911DA28346 /* Onboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = A296360CC0AB180829A435FD /* Onboarding.swift */; };
+		4E7AE7F90DC3F1FA16DE6B71 /* app in Resources */ = {isa = PBXBuildFile; fileRef = 483C58825D005F60C27F7A0C /* app */; };
+		52A9405953CF70E9BBD8D871 /* Python.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = FB88FB0CC40B7A9963C1B193 /* Python.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		62351C61D0C1199BDA682626 /* SuggestedViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2226D63EDE6452F1EC54BC9 /* SuggestedViews.swift */; };
 		63D6203523C03EAD7E632333 /* CuratedUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1409B4F9F21EE9D4768A4C8F /* CuratedUITests.swift */; };
 		7DD554E9E39BFE83C6FF610A /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61167C767F9220EF2D5C26AC /* HomeView.swift */; };
@@ -26,6 +32,7 @@
 		84819C1A52ED80F4357DDD9F /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9DA178DC3B9CB78AC7D50BA /* Components.swift */; };
 		8D69D67053BF93DDC2F583A6 /* SyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F94E02E3108DEAB713E0DC3 /* SyncClient.swift */; };
 		93D617CA09828F0840BAA698 /* SunshinePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 617BC4F1462E191426D1D23E /* SunshinePanel.swift */; };
+		9AB39377D38F615B007BEB54 /* app_packages in Resources */ = {isa = PBXBuildFile; fileRef = 93B7C82972BAF7E28F3800C7 /* app_packages */; };
 		9B5DB9EA7015DAA47A11543B /* Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E74CC294078717ADC49FB1 /* Playback.swift */; };
 		9C2BDFBEF89CE21D039D1CFF /* LilitaOne-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F73AA214C0BB5FF9E213A746 /* LilitaOne-Regular.ttf */; };
 		AC9B33C7EF206647E9D620F6 /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92A264D63D6860CFA9E0767 /* Diagnostics.swift */; };
@@ -54,14 +61,30 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		C094DC573094D4DDA7DE4CF2 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				52A9405953CF70E9BBD8D871 /* Python.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		08D49618CB8E8E842A41E0E5 /* CuratedUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CuratedUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1409B4F9F21EE9D4768A4C8F /* CuratedUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CuratedUITests.swift; sourceTree = "<group>"; };
 		1FAFE34DA697D25E0631C740 /* LongForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongForm.swift; sourceTree = "<group>"; };
+		2640131587364CEB1AD971FC /* PythonBridge.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PythonBridge.c; sourceTree = "<group>"; };
 		2C14E302F4B2D68A61CB4AC2 /* Queues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Queues.swift; sourceTree = "<group>"; };
 		38F7B25C0FE11D496E641AE9 /* LilitaOne-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LilitaOne-OFL.txt"; sourceTree = "<group>"; };
 		3F1F87751016CF2FDB7668BE /* Curated.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Curated.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3FBB185E92348E49B9B439E6 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		483C58825D005F60C27F7A0C /* app */ = {isa = PBXFileReference; lastKnownFileType = folder; name = app; path = Downloader/app; sourceTree = SOURCE_ROOT; };
 		4F94E02E3108DEAB713E0DC3 /* SyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncClient.swift; sourceTree = "<group>"; };
 		5E9CE6ACCF7F392D4A4CB005 /* WideLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WideLayout.swift; sourceTree = "<group>"; };
 		61167C767F9220EF2D5C26AC /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
@@ -70,10 +93,14 @@
 		733F02E48EBD73A38865866B /* PlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScreen.swift; sourceTree = "<group>"; };
 		75ABA08CD97C1846B14555BE /* WidePlayerPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidePlayerPane.swift; sourceTree = "<group>"; };
 		76F3A78AF16E776EA525A940 /* Themes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Themes.swift; sourceTree = "<group>"; };
+		7819515C2E75E7EC1ACB11E6 /* Python.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Python.swift; sourceTree = "<group>"; };
 		783FBDD6CEEE8B10C494DFC3 /* DeviceReaders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceReaders.swift; sourceTree = "<group>"; };
+		7D6D1CCC276895675F9DC64D /* Curated-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Curated-Bridging-Header.h"; sourceTree = "<group>"; };
 		83BE45D253BB5D3D25548132 /* CreatorRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreatorRequests.swift; sourceTree = "<group>"; };
 		88541E63A0F5E77B473468CF /* CreatorBreaks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreatorBreaks.swift; sourceTree = "<group>"; };
 		8BD72126C781DB6FA635474E /* PlayerControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerControls.swift; sourceTree = "<group>"; };
+		93B7C82972BAF7E28F3800C7 /* app_packages */ = {isa = PBXFileReference; lastKnownFileType = folder; name = app_packages; path = Downloader/app_packages; sourceTree = SOURCE_ROOT; };
+		9884956D453378181BB4DCCD /* PythonBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PythonBridge.h; sourceTree = "<group>"; };
 		9B32F6E38E7AF952DF3D26F0 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		A296360CC0AB180829A435FD /* Onboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Onboarding.swift; sourceTree = "<group>"; };
 		A92A264D63D6860CFA9E0767 /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
@@ -82,6 +109,7 @@
 		BEC79CB1C8CF37383A6C31F8 /* TestHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHooks.swift; sourceTree = "<group>"; };
 		C2226D63EDE6452F1EC54BC9 /* SuggestedViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestedViews.swift; sourceTree = "<group>"; };
 		C8F6CCF3E7A32766C74EA362 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CA8A5949D927C34485FCB670 /* PhoneDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneDownloader.swift; sourceTree = "<group>"; };
 		CBAC28833A3436F07295E553 /* WideDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WideDetails.swift; sourceTree = "<group>"; };
 		D0673EA1CE699477D7811FB5 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D7A13D53699B0ACC22BF0497 /* Curated-Christmas.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = "Curated-Christmas.icon"; sourceTree = "<group>"; };
@@ -91,8 +119,20 @@
 		F1E74CC294078717ADC49FB1 /* Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playback.swift; sourceTree = "<group>"; };
 		F73AA214C0BB5FF9E213A746 /* LilitaOne-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "LilitaOne-Regular.ttf"; sourceTree = "<group>"; };
 		F9F8FA2844806396975D6A5F /* VideoShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoShare.swift; sourceTree = "<group>"; };
+		FB88FB0CC40B7A9963C1B193 /* Python.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Python.xcframework; path = Downloader/Vendor/Python.xcframework; sourceTree = "<group>"; };
 		FDBDE56D6EAAE6E4F4556015 /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7ED304574EA53D0CAF3237FF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				33412543838E969436E0F1A1 /* Python.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		0740E0D91AAA3E1CB3DF3035 /* Sources */ = {
@@ -102,6 +142,7 @@
 				A9DA178DC3B9CB78AC7D50BA /* Components.swift */,
 				88541E63A0F5E77B473468CF /* CreatorBreaks.swift */,
 				83BE45D253BB5D3D25548132 /* CreatorRequests.swift */,
+				7D6D1CCC276895675F9DC64D /* Curated-Bridging-Header.h */,
 				BA8645583B3F8FD2265522CF /* CuratedApp.swift */,
 				783FBDD6CEEE8B10C494DFC3 /* DeviceReaders.swift */,
 				A92A264D63D6860CFA9E0767 /* Diagnostics.swift */,
@@ -109,9 +150,13 @@
 				1FAFE34DA697D25E0631C740 /* LongForm.swift */,
 				FDBDE56D6EAAE6E4F4556015 /* Model.swift */,
 				A296360CC0AB180829A435FD /* Onboarding.swift */,
+				CA8A5949D927C34485FCB670 /* PhoneDownloader.swift */,
 				F1E74CC294078717ADC49FB1 /* Playback.swift */,
 				8BD72126C781DB6FA635474E /* PlayerControls.swift */,
 				733F02E48EBD73A38865866B /* PlayerScreen.swift */,
+				7819515C2E75E7EC1ACB11E6 /* Python.swift */,
+				2640131587364CEB1AD971FC /* PythonBridge.c */,
+				9884956D453378181BB4DCCD /* PythonBridge.h */,
 				2C14E302F4B2D68A61CB4AC2 /* Queues.swift */,
 				D0673EA1CE699477D7811FB5 /* SettingsView.swift */,
 				EC69C93A30C0C4577F786CA7 /* SidewaysLayout.swift */,
@@ -136,8 +181,18 @@
 			children = (
 				BA6D1F22BF199B92F104DFC4 /* Curated */,
 				A70AEF7B24E6F4C6FB873D72 /* CuratedUITests */,
+				DDFA9B60C80401920645C9A4 /* Downloader */,
+				7DDC54D91B4EBD304CBAB8C4 /* Frameworks */,
 				FDF66B4C156F1A409C7ED063 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		7DDC54D91B4EBD304CBAB8C4 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				FB88FB0CC40B7A9963C1B193 /* Python.xcframework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		A70AEF7B24E6F4C6FB873D72 /* CuratedUITests */ = {
@@ -155,6 +210,15 @@
 				0740E0D91AAA3E1CB3DF3035 /* Sources */,
 			);
 			path = Curated;
+			sourceTree = "<group>";
+		};
+		DDFA9B60C80401920645C9A4 /* Downloader */ = {
+			isa = PBXGroup;
+			children = (
+				483C58825D005F60C27F7A0C /* app */,
+				93B7C82972BAF7E28F3800C7 /* app_packages */,
+			);
+			path = Downloader;
 			sourceTree = "<group>";
 		};
 		E179AA3A1A5918258A9CD78E /* Resources */ = {
@@ -195,6 +259,9 @@
 			buildPhases = (
 				816C128C084D32745D7E7A65 /* Sources */,
 				C186442BCF11E6EBBB3BD373 /* Resources */,
+				7ED304574EA53D0CAF3237FF /* Frameworks */,
+				C094DC573094D4DDA7DE4CF2 /* Embed Frameworks */,
+				A7B1B7C95E136B179B267141 /* Install Python */,
 			);
 			buildRules = (
 			);
@@ -275,10 +342,34 @@
 				B0751D205F19E8E25BC9C4A1 /* CuratedAppIcon.icon in Resources */,
 				3B76DA2F87BEFF11788254A6 /* LilitaOne-OFL.txt in Resources */,
 				9C2BDFBEF89CE21D039D1CFF /* LilitaOne-Regular.ttf in Resources */,
+				4E7AE7F90DC3F1FA16DE6B71 /* app in Resources */,
+				9AB39377D38F615B007BEB54 /* app_packages in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A7B1B7C95E136B179B267141 /* Install Python */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Install Python";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nsource \"$PROJECT_DIR/Downloader/Vendor/Python.xcframework/build/utils.sh\"\ninstall_python Downloader/Vendor/Python.xcframework app\ninstall_site_packages Downloader/Vendor/Python.xcframework app_packages\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		816C128C084D32745D7E7A65 /* Sources */ = {
@@ -296,9 +387,12 @@
 				DF4DC3BD861B96B932703A2B /* LongForm.swift in Sources */,
 				20E1186B5879A9936AA06B35 /* Model.swift in Sources */,
 				49762F629F9731911DA28346 /* Onboarding.swift in Sources */,
+				29FF601998D6AEF94AD38439 /* PhoneDownloader.swift in Sources */,
 				9B5DB9EA7015DAA47A11543B /* Playback.swift in Sources */,
 				EF634D9CC2F9C862A82CA98E /* PlayerControls.swift in Sources */,
 				C7C7F5D7AEE7733451A75639 /* PlayerScreen.swift in Sources */,
+				267AC1CB54530947513243F4 /* Python.swift in Sources */,
+				12989059F6164BC443F273DF /* PythonBridge.c in Sources */,
 				462D5C3354B7C7736CCD677C /* Queues.swift in Sources */,
 				370A737A89F3DD4B6A9D272C /* SettingsView.swift in Sources */,
 				E7AC56AC7E01DA506D508FBD /* SidewaysLayout.swift in Sources */,
@@ -371,7 +465,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 74;
+				CURRENT_PROJECT_VERSION = 78;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -425,6 +519,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "Curated-Christmas";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"Downloader/Vendor\"",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Curated/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Curated;
@@ -440,6 +539,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = local.curated.ios;
 				PRODUCT_NAME = Curated;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "Curated/Sources/Curated-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -496,7 +596,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 74;
+				CURRENT_PROJECT_VERSION = 78;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -526,6 +626,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "Curated-Christmas";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"Downloader/Vendor\"",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Curated/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Curated;
@@ -541,6 +646,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = local.curated.ios;
 				PRODUCT_NAME = Curated;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "Curated/Sources/Curated-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;

@@ -42,6 +42,9 @@ import Foundation
 ///                               See Less (one most-viewed video per day window) and Snooze (no downloads for the Mac's
 ///                               `snoozeDays`; snoozing one already snoozed keeps its date). The manifest's creators carry
 ///                               "seeLess" and "snoozedUntil", and the manifest "snoozeDays"
+///   GET  /manifest              (API 13) creators whose short videos the Mac downloads carry "shortRules": what a phone
+///                               needs to download new ones itself while away from the Mac (`ShortRules`). The phone keeps
+///                               those to itself; the Mac downloads the same videos at its next run, as always
 extension AppModel {
     /// 2: long videos (manifest `forms`, `/poster`). 3: Vines (manifest `vine`). Phones from before them ask for
     /// neither and get what they always did. 4: `/positions`. 5: its `nowPlaying`. 6: `/download`, `lastDownloadAt`.
@@ -49,7 +52,8 @@ extension AppModel {
     /// 10: `/creators/form`, `/creators`, `/creators/<id>/older`, `/older-thumbnail/<id>`.
     /// 11: suggested videos (manifest `suggested`), `/suggested/follow`.
     /// 12: See Less and Snooze (`/creators/<id>/rule`, creators' `seeLess` and `snoozedUntil`, `snoozeDays`).
-    static let syncAPIVersion = 12
+    /// 13: creators' `shortRules`, for downloading on the phone.
+    static let syncAPIVersion = 13
     static let pairingDuration: TimeInterval = 300
     private static let maxFailedPairings = 5
 
@@ -146,6 +150,20 @@ extension AppModel {
             /// API 12: See Less is on, and when a snooze ends (only while snoozed).
             var seeLess: Bool?
             var snoozedUntil: Date?
+            /// API 13: how this creator's short videos are downloaded, for phones that download on their own.
+            var shortRules: ShortRules?
+        }
+        /// What a phone needs to download a creator's new short videos the way the Mac would: TikTok or YouTube, the
+        /// handle (and the YouTube channel id, for its Shorts feed), the keep rule and minimum views, and the post
+        /// time of the newest video the Mac ever downloaded for them (phones only fetch newer ones). The day window,
+        /// See Less and Snooze are the creator's own `days`, `seeLess` and `snoozedUntil`.
+        struct ShortRules: Encodable {
+            let platform: String
+            let handle: String
+            var channelID: String?
+            var minViews: Int?
+            var keepVideos: Int?
+            var newestDownload: Date?
         }
         struct VideoInfo: Encodable {
             let id: String
@@ -368,7 +386,8 @@ extension AppModel {
                 suggested: creator.suggested ? true : nil,
                 platform: creator.suggested ? creator.platform.rawValue : nil,
                 seeLess: creator.seeLess ? true : nil,
-                snoozedUntil: creator.isSnoozed ? creator.snoozedUntil : nil))
+                snoozedUntil: creator.isSnoozed ? creator.snoozedUntil : nil,
+                shortRules: shortRules(for: creator)))
         }
         var sent: Set<String> = []
         let videos = (short + long).flatMap(\.videos).filter { sent.insert($0.id).inserted }.map { video in
@@ -386,6 +405,22 @@ extension AppModel {
                         vineCategories: vine ? categories.filter { Vine.categoryNames.contains($0.name.lowercased()) }.map(\.id) : nil,
                         // From the file, since the overnight job writes it from another process.
                         lastDownloadAt: RunState.load().lastRun, snoozeDays: settings.snoozeDays)
+    }
+
+    /// API 13: a followed TikTok or YouTube creator with short videos on; nil for playlists, Vines and suggestions.
+    private func shortRules(for creator: Creator) -> Manifest.ShortRules? {
+        guard creator.downloadsShorts, !creator.suggested, !creator.playlist,
+              creator.platform == .tiktok || creator.platform == .youtube else { return nil }
+        let folder = Library.folder(for: creator, form: .short, settings: settings)
+        var channelID: String?
+        if creator.platform == .youtube {
+            channelID = creator.username.hasPrefix("UC") ? creator.username
+                : (try? String(contentsOf: folder.appendingPathComponent("channel_id.txt"), encoding: .utf8))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return Manifest.ShortRules(platform: creator.platform.rawValue, handle: creator.username, channelID: channelID,
+                                   minViews: creator.minViews, keepVideos: creator.keepVideos,
+                                   newestDownload: Library.newestDownloadDate(in: folder).map(Date.init(timeIntervalSince1970:)))
     }
 
     /// `POST /creators/<id>/rule`: See Less and Snooze from a phone.

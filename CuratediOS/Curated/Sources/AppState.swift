@@ -166,6 +166,21 @@ final class AppState {
         }
     }
 
+    /// Short videos this phone downloaded itself while away from the Mac (`PhoneDownloader`), in `library/own/`.
+    private(set) var ownVideos: [Video] = []
+    private(set) var isPhoneDownloading = false
+    /// What Download on This iPhone is doing, and 0–1 through the creators.
+    private(set) var phoneDownloadStep = ""
+    private(set) var phoneDownloadProgress: Double?
+    /// How the last one went, and when.
+    private(set) var phoneDownloadMessage: String? = UserDefaults.standard.string(forKey: "phoneDownloadMessage")
+    private(set) var phoneDownloadAt: Date? = UserDefaults.standard.object(forKey: "phoneDownloadAt") as? Date
+    @ObservationIgnored private var phoneDownloadTask: Task<Void, Never>?
+    /// Creators the phone can download for: the Mac sent their rules (API 13) and they aren't snoozed.
+    var phoneDownloadCreators: [Creator] {
+        (manifest?.creators ?? []).filter { $0.shortRules != nil && !breakState($0.username).snoozed }
+    }
+
     /// Home-screen cards the user collapsed, by category id (or "other"). Kept on the phone only.
     private(set) var collapsedCards = Set(UserDefaults.standard.stringArray(forKey: "collapsedCards") ?? [])
 
@@ -186,6 +201,7 @@ final class AppState {
         pendingFollows = store.loadPendingFollows()
         pendingCreators = store.loadPendingCreators()
         pendingRules = store.loadPendingRules()
+        ownVideos = store.loadOwnVideos().filter { FileManager.default.fileExists(atPath: store.videoFile($0).path) }
         _ = NetworkWatch.shared  // Starts watching, so it knows by the first video.
         rebuildLibraries()
     }
@@ -579,7 +595,7 @@ final class AppState {
     }
 
     /// Every video the Mac lists, so marks for ones long gone can be forgotten (`SyncedMarks.pruned`).
-    private var manifestVideoIDs: Set<String>? { manifest.map { Set($0.videos.map(\.id)) } }
+    private var manifestVideoIDs: Set<String>? { manifest.map { Set($0.videos.map(\.id) + ownVideos.map(\.id)) } }
 
     /// Keeps the newer state of each video.
     private func mergePlayed(_ incoming: [String: PlayedMark]) {
@@ -599,7 +615,12 @@ final class AppState {
             suggestedLibraries = []
             return
         }
-        let downloaded = manifest.videos.filter { store.isDownloaded($0) }
+        var downloaded = manifest.videos.filter { store.isDownloaded($0) }
+        // The phone's own downloads, for creators the Mac still has. One the Mac has too plays from the phone's copy:
+        // sync never fetches the Mac's.
+        let have = Set(downloaded.map(\.id))
+        let creatorKeys = Set(manifest.creators.map(\.username))
+        downloaded += ownVideos.filter { !have.contains($0.id) && creatorKeys.contains($0.creator) }
         let short = Dictionary(grouping: downloaded.filter { !$0.isLong }, by: \.creator)
         let long = Dictionary(grouping: downloaded.filter(\.isLong), by: \.creator)
         let sentLong = Set(manifest.videos.filter(\.isLong).map(\.creator))
@@ -832,7 +853,12 @@ final class AppState {
     func unpair() {
         store.savePairing(nil)
         pairing = nil
+        cancelPhoneDownload()
         store.removeAllVideos()
+        ownVideos = []
+        phoneDownloadMessage = nil
+        phoneDownloadAt = nil
+        for key in ["phoneDownloadMessage", "phoneDownloadAt"] { UserDefaults.standard.removeObject(forKey: key) }
         manifest = nil
         marks = [:]
         played = []
@@ -1062,7 +1088,7 @@ final class AppState {
         lap("positions")
 
         store.saveManifest(manifestData)
-        let removed = store.removeVideos(except: newManifest.videos)
+        let removed = store.removeVideos(except: newManifest.videos) + keepOwnVideos(matching: newManifest)
         lap("save list, remove \(removed) old videos")
         manifest = newManifest
         rebuildLibraries()
@@ -1094,7 +1120,10 @@ final class AppState {
         lap("posters")
         // Only the kinds asked for this time, and videos asked for from the Mac; a video in a playlist and a creator's is sent once.
         var queued: Set<String> = []
-        let missing = newManifest.videos.filter { (forms.includes($0) || requested.contains($0.id)) && !store.isDownloaded($0) && queued.insert($0.id).inserted }
+        // Not the ones this phone downloaded itself: its own copy plays.
+        let own = Set(ownVideos.map(\.id))
+        let missing = newManifest.videos.filter { (forms.includes($0) || requested.contains($0.id)) && !store.isDownloaded($0)
+            && !own.contains($0.id) && queued.insert($0.id).inserted }
             .sorted { $0.date > $1.date }
         lap("check downloaded (\(missing.count) missing)")
         let total = max(1, missing.reduce(0) { $0 + max(1, $1.size - (store.fileSize(store.partialFile($1)) ?? 0)) })
@@ -1169,6 +1198,141 @@ final class AppState {
         if removed > 0 { parts.append("\(removed) removed") }
         if failed > 0 { parts.append("\(failed) couldn't download") }
         return parts.joined(separator: " · ")
+    }
+
+    // MARK: Downloading on this phone
+
+    /// Keeps the phone's own videos the Mac would still keep: its creator is still on the Mac, and either the Mac has
+    /// the video too or hasn't downloaded since this phone did (it will fetch it at its next run). One the Mac
+    /// downloaded past without keeping (too few views, See Less, too old) goes, unless bookmarked. Returns how many went.
+    private func keepOwnVideos(matching manifest: Manifest) -> Int {
+        let creators = Set(manifest.creators.map(\.username))
+        let macHas = Set(manifest.videos.map(\.id))
+        let bookmarked = bookmarkedIDs
+        let kept = ownVideos.filter { video in
+            guard creators.contains(video.creator) else { return false }
+            if macHas.contains(video.id) || bookmarked.contains(video.id) { return true }
+            guard let lastRun = manifest.lastDownloadAt, let downloaded = video.downloadedAt else { return true }
+            return lastRun < downloaded
+        }
+        let gone = ownVideos.count - kept.count
+        if gone > 0 {
+            ownVideos = kept
+            store.saveOwnVideos(kept)
+            _ = store.removeOwnVideos(except: kept)
+        }
+        return gone
+    }
+
+    /// Download on This iPhone: new short videos from every creator the Mac sent rules for, straight from TikTok and
+    /// YouTube, following those rules (`PhoneDownloader`). A few creators at a time; stops between videos when cancelled.
+    func downloadOnPhone() {
+        guard !isPhoneDownloading, manifest != nil else { return }
+        isPhoneDownloading = true
+        phoneDownloadStep = "Starting…"
+        phoneDownloadProgress = 0
+        phoneDownloadTask = Task { await runPhoneDownload() }
+    }
+
+    func cancelPhoneDownload() {
+        phoneDownloadTask?.cancel()
+    }
+
+    /// How many creators are checked at once. Listing a TikTok takes a few seconds, mostly waiting on the network.
+    static let phoneDownloadCreatorsAtOnce = 3
+
+    private func runPhoneDownload() async {
+        // Keep going for a bit if the app is sent to the background; iOS stops it soon after.
+        let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Curated download")
+        let started = Date()
+        let creators = phoneDownloadCreators
+        let cacheDir = store.ownWorkDir.appendingPathComponent("cache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        var checked = 0, added = 0, failedCreators: [String] = [], failedVideos = 0
+        var current: [String] = []
+        func show() {
+            phoneDownloadProgress = creators.isEmpty ? 1 : Double(checked) / Double(creators.count)
+            let who = current.prefix(2).joined(separator: ", ")
+            phoneDownloadStep = "Checking \(min(checked + 1, creators.count)) of \(creators.count)"
+                + (who.isEmpty ? "" : " · \(who)") + (added > 0 ? " · \(added) new" : "")
+        }
+        show()
+        Diagnostics.log("Phone download: \(creators.count) creators")
+
+        await withTaskGroup(of: Void.self) { group in
+            var next = 0
+            func startNext() {
+                guard next < creators.count, !Task.isCancelled else { return }
+                let creator = creators[next]
+                next += 1
+                group.addTask { @MainActor in
+                    current.append("@" + creator.handle)
+                    show()
+                    let result = await self.phoneDownload(creator, cacheDir: cacheDir) { added += 1; show() }
+                    current.removeAll { $0 == "@" + creator.handle }
+                    checked += 1
+                    if let error = result.error { failedCreators.append("@\(creator.handle)"); Diagnostics.log("Phone download @\(creator.handle): \(error)") }
+                    failedVideos += result.failedVideos
+                    show()
+                }
+            }
+            for _ in 0..<Self.phoneDownloadCreatorsAtOnce { startNext() }
+            while await group.next() != nil { startNext() }
+        }
+
+        let cancelled = Task.isCancelled
+        var parts = [added == 0 ? "Nothing new" : "\(added) new video\(added == 1 ? "" : "s")"]
+        if cancelled { parts.insert("Stopped", at: 0) }
+        if !failedCreators.isEmpty {
+            parts.append("couldn't check " + (failedCreators.count <= 2 ? failedCreators.joined(separator: " and ") : "\(failedCreators.count) creators"))
+        }
+        if failedVideos > 0 { parts.append("\(failedVideos) couldn't download") }
+        let message = parts.joined(separator: " · ")
+        Diagnostics.log("Phone download: \(message) in \(Int(Date().timeIntervalSince(started))) s")
+        phoneDownloadMessage = message
+        phoneDownloadAt = Date()
+        UserDefaults.standard.set(message, forKey: "phoneDownloadMessage")
+        UserDefaults.standard.set(phoneDownloadAt, forKey: "phoneDownloadAt")
+        isPhoneDownloading = false
+        phoneDownloadStep = ""
+        phoneDownloadProgress = nil
+        phoneDownloadTask = nil
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+    }
+
+    /// One creator: list, pick as the Mac would, download the picks one by one. `onAdded` after each new video.
+    private func phoneDownload(_ creator: Creator, cacheDir: URL, onAdded: () -> Void) async -> (error: String?, failedVideos: Int) {
+        guard let rules = creator.shortRules, let manifest else { return (nil, 0) }
+        let state = breakState(creator.username)
+        let listed: [PhoneDownloader.Listed]
+        do {
+            listed = try await PhoneDownloader.listRecent(rules, since: PhoneDownloader.listingStart(creator, rules: rules),
+                                                         cacheDir: cacheDir)
+        } catch {
+            return (error.localizedDescription, 0)
+        }
+        let have = manifest.videos.filter { $0.creator == creator.username && !$0.isLong }
+            + ownVideos.filter { $0.creator == creator.username }
+        let picks = PhoneDownloader.pick(listed, creator: creator, rules: rules, seeLess: state.seeLess, have: have,
+                                         played: played, bookmarked: bookmarkedIDs)
+        var failed = 0
+        for post in picks where !Task.isCancelled {
+            do {
+                let video = try await PhoneDownloader.download(post, creator: creator, rules: rules, store: store)
+                ownVideos.removeAll { $0.id == video.id }
+                ownVideos.append(video)
+                store.saveOwnVideos(ownVideos)
+                rebuildLibraries()
+                onLibraryChanged?()
+                onAdded()
+            } catch is PhoneDownloader.NoVideo {
+                continue
+            } catch {
+                failed += 1
+                Diagnostics.log("Phone download @\(creator.handle) \(post.id) failed: \(error.localizedDescription)")
+            }
+        }
+        return (nil, failed)
     }
 
     private func refreshAvatars(_ usernames: [String], from client: SyncClient) {

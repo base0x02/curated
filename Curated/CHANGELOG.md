@@ -432,3 +432,18 @@ Release of everything since 1.5: phone sync with the Fold and the new pairing sc
 
 - An iPod classic Video Mix is now 320×240, the classic's own landscape screen, instead of a tall 320×560 that played as a small strip
 - Settings > iPod > Video Mix has Fit to Screen for the classic: On Its Side (the default, like the nano: turned so you watch with the iPod held sideways, most of each video showing) or Cropped (watch it upright; a band from the middle of each video, losing much of the top and bottom) (2.5 build 44)
+
+## 2026-12-11 · Creators' download rules for the iPhone
+
+- Sync API 13: each TikTok or YouTube creator with short videos on is sent with how its short videos are downloaded (keep rule, minimum views, the YouTube channel, and the newest video downloaded so far), so the iPhone can download new ones itself while away from the Mac. The Mac still downloads them at its next run as usual
+
+## 2026-12-15 · USB sync off stops adb, and stays off
+
+- Turning USB Sync (or Phone Sync) off now stops adb's server as well as removing the forwarding, and while USB Sync is off Curated no longer starts adb every few seconds
+- USB Sync is saved with the other settings, so turning it off survives quitting and reopening Curated (it used to come back on at every launch). Discoverable was already saved (2.5 build 47)
+- adb is started for USB only: its mDNS discovery for wireless debugging is off (`ADB_MDNS=0`), so it no longer listens on UDP 5353 or contacts devices on the local network. Its server only ever listened on 127.0.0.1 (2.5 build 48)
+
+## 2026-12-15 · Delete watched videos on each download
+
+- Settings → Storage has Delete watched videos on each download, off by default: each download, from the app or on the schedule, starts by deleting every watched short and long video, Vine and suggestion. Bookmarks are always kept, and deleted videos are never downloaded again
+- The TikTok and YouTube cards in Suggested's settings wear the dashed pink ring suggested creators' avatars have, faded while the feed is off (in 2.5 build 48)

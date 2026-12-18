@@ -30,10 +30,46 @@ enum AdbReverse {
         }
     }
 
-    private static func syncNow(enabled: Bool) -> [Device] {
+    /// Turning USB sync off: removes this Mac's forwarding from every phone and stops adb's server, so nothing keeps
+    /// listening for phones. Starts nothing: if the server isn't running there's nothing to undo.
+    static func stop() async {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                stopNow()
+                continuation.resume()
+            }
+        }
+    }
+
+    private static func stopNow() {
+        guard let adb = executable, serverRunning else { return }
+        _ = syncNow(enabled: false, startServer: false)
+        // A test copy (its own port or ANDROID_SERIAL) leaves the server to the real app.
+        guard SyncServer.port == phonePort, ProcessInfo.processInfo.environment["ANDROID_SERIAL"] == nil else { return }
+        run(adb, ["kill-server"], output: false)
+    }
+
+    /// Whether adb's server is listening, checked without starting it (any adb command would).
+    private static var serverRunning: Bool {
+        let port = ProcessInfo.processInfo.environment["ANDROID_ADB_SERVER_PORT"].flatMap { UInt16($0) } ?? 5037
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+            }
+        }
+    }
+
+    private static func syncNow(enabled: Bool, startServer: Bool = true) -> [Device] {
         guard let adb = executable else { return [] }
         // Started on its own with no pipes: a freshly spawned adb server would otherwise hold our pipe open.
-        run(adb, ["start-server"], output: false)
+        if startServer { run(adb, ["start-server"], output: false) }
         guard let list = run(adb, ["devices", "-l"]) else { return [] }
         var devices: [Device] = []
         for line in list.split(separator: "\n").dropFirst() {
@@ -77,6 +113,9 @@ enum AdbReverse {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: adb)
         p.arguments = arguments
+        // USB only: without this the server it starts also runs mDNS discovery for wireless debugging, listening on
+        // UDP 5353 and talking to devices on the local network. The server itself only listens on 127.0.0.1:5037.
+        p.environment = ProcessInfo.processInfo.environment.merging(["ADB_MDNS": "0"]) { _, new in new }
         let pipe = Pipe()
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = output ? pipe : FileHandle.nullDevice
@@ -94,18 +133,26 @@ enum AdbReverse {
 extension AppModel {
     var usbSyncActive: Bool { usbDevices.contains { $0.forwarded } }
 
-    /// Checks connected phones every few seconds while sync is on, since unplugging the cable drops the forwarding.
-    /// Turning sync off removes it.
+    /// Checks connected phones every few seconds while USB sync is on, since unplugging the cable drops the forwarding.
+    /// Turning it (or phone sync) off removes the forwarding and stops adb's server; while it's off, adb isn't started.
     func updateUsbSync() {
         usbSyncTask?.cancel()
-        let syncOn = settings.syncEnabled
-        let enabled = syncOn && usbSyncEnabled
+        let enabled = settings.syncEnabled && usbSyncEnabled
+        let turnedOff = usbSyncWasOn && !enabled
+        usbSyncWasOn = enabled
+        guard enabled else {
+            usbSyncTask = Task { [weak self] in
+                if turnedOff { await AdbReverse.stop() }
+                guard !Task.isCancelled, let self else { return }
+                if !usbDevices.isEmpty { usbDevices = [] }
+            }
+            return
+        }
         usbSyncTask = Task { [weak self] in
             repeat {
-                let devices = await AdbReverse.sync(enabled: enabled)
+                let devices = await AdbReverse.sync(enabled: true)
                 guard !Task.isCancelled, let self else { return }
                 if usbDevices != devices { usbDevices = devices }
-                guard syncOn else { return }
                 try? await Task.sleep(for: .seconds(3))
             } while !Task.isCancelled
         }

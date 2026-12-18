@@ -89,6 +89,10 @@ enum HeadlessRunner {
             print("\(Date()) Scheduled download for \(config.creators.count) creator(s)")
             DownloadLog.beginRun("Scheduled download", settings: config.settings)
             let log = DownloadLog.tee { print($0) }
+            if config.settings.deleteWatchedOnDownload {
+                let removed = Library.deleteWatched(creators: config.creators, settings: config.settings)
+                if removed > 0 { log("Deleted \(removed) watched video\(removed == 1 ? "" : "s")") }
+            }
             if config.settings.vineEnabled {
                 let began = Date()
                 let result = await Vine.download(keep: config.settings.vineBatchSize, settings: config.settings,

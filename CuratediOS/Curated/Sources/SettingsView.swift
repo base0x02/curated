@@ -701,6 +701,56 @@ func parseMacAddress(_ text: String) -> (String, Int)? {
     return (s, SyncClient.defaultPort)
 }
 
+/// Download on This iPhone (`AppState.downloadOnPhone`): for when the Mac is out of reach.
+private struct PhoneDownloadSection: View {
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        let creators = app.phoneDownloadCreators
+        Section {
+            HStack {
+                Button {
+                    app.downloadOnPhone()
+                } label: {
+                    Label(app.isPhoneDownloading ? "Downloading…" : "Download on This \(UIDevice.current.localizedModel)",
+                          systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(.borderless)
+                .disabled(app.isPhoneDownloading || app.isSyncing || creators.isEmpty)
+                .accessibilityIdentifier("phoneDownload")
+                Spacer()
+                if app.isPhoneDownloading {
+                    Button("Stop", role: .cancel) { app.cancelPhoneDownload() }
+                        .buttonStyle(.borderless)
+                } else if let message = app.phoneDownloadMessage {
+                    let when = app.phoneDownloadAt.map { " · \($0.formatted(.relative(presentation: .named)))" } ?? ""
+                    Text(message + when)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+            if app.isPhoneDownloading {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: app.phoneDownloadProgress ?? 0)
+                    Text(app.phoneDownloadStep)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        } header: {
+            Text("Away from your Mac")
+        } footer: {
+            if app.manifest != nil && creators.isEmpty && app.manifest?.creators.contains(where: { $0.shortRules != nil }) != true {
+                Text("Update Curated on your Mac and sync once to download here.")
+            } else {
+                Text("Downloads your creators' new short videos straight from TikTok and YouTube, following their settings on your Mac. Your Mac downloads them too at its next download. Keep Curated open until it's done.")
+            }
+        }
+    }
+}
+
 private struct PairedSections: View {
     @Environment(AppState.self) private var app
     let pairing: Pairing
@@ -775,6 +825,8 @@ private struct PairedSections: View {
                 }
             }
         }
+
+        PhoneDownloadSection()
 
         Section {
             Button { addingCreator = true } label: {

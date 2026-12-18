@@ -8,7 +8,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "2.5"
-    CURRENT_PROJECT_VERSION: "74"
+    CURRENT_PROJECT_VERSION: "78"
     DEVELOPMENT_TEAM: "" # set your own Apple team ID
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -18,6 +18,17 @@ targets:
     sources:
       - path: Curated/Sources
       - path: Curated/Resources
+      # Downloading on the phone (PhoneDownloader): our Python files, and yt-dlp with what it needs. Run
+      # Downloader/fetch.sh first: app_packages and Vendor/Python.xcframework aren't in git.
+      - path: Downloader/app
+        type: folder
+        buildPhase: resources
+      - path: Downloader/app_packages
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: Downloader/Vendor/Python.xcframework
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.curated.ios
@@ -32,6 +43,9 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Curated connects to Curated on your Mac to sync videos.
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Curated/Sources/Curated-Bridging-Header.h
+        # The Install Python phase copies the standard library into the app and signs its modules.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
     info:
       path: Curated/Info.plist
       properties:
@@ -42,6 +56,14 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
+    postBuildScripts:
+      - name: Install Python
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          source "$PROJECT_DIR/Downloader/Vendor/Python.xcframework/build/utils.sh"
+          install_python Downloader/Vendor/Python.xcframework app
+          install_site_packages Downloader/Vendor/Python.xcframework app_packages
   CuratedUITests:
     type: bundle.ui-testing
     platform: iOS

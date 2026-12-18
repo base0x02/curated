@@ -6,6 +6,12 @@ struct Store {
     var library: URL { root.appendingPathComponent("library", isDirectory: true) }
     var videosDir: URL { library.appendingPathComponent("videos", isDirectory: true) }
     var avatarsDir: URL { library.appendingPathComponent("avatars", isDirectory: true) }
+    /// Short videos this phone downloaded itself while away from the Mac, "<video id>.<ext>" (`Video.own`).
+    var ownDir: URL { library.appendingPathComponent("own", isDirectory: true) }
+    /// The videos in `ownDir`, as `[Video]`.
+    private var ownVideosFile: URL { library.appendingPathComponent("ownvideos.json") }
+    /// Where the phone's own downloads are made, before they're checked and moved into `ownDir`.
+    var ownWorkDir: URL { library.appendingPathComponent("own-work", isDirectory: true) }
     /// Long videos' thumbnails from the Mac, "<video id>.jpg".
     var postersDir: URL { library.appendingPathComponent("posters", isDirectory: true) }
     private var manifestFile: URL { library.appendingPathComponent("manifest.json") }
@@ -74,7 +80,7 @@ struct Store {
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         root = base.appendingPathComponent("Curated", isDirectory: true)
-        for dir in [videosDir, avatarsDir, postersDir] {
+        for dir in [videosDir, avatarsDir, postersDir, ownDir] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         var values = URLResourceValues()
@@ -91,7 +97,22 @@ struct Store {
         try? data.write(to: manifestFile, options: .atomic)
     }
 
-    func videoFile(_ video: Video) -> URL { videosDir.appendingPathComponent("\(video.id).\(video.fileExtension)") }
+    func videoFile(_ video: Video) -> URL {
+        (video.own == true ? ownDir : videosDir).appendingPathComponent("\(video.id).\(video.fileExtension)")
+    }
+
+    func loadOwnVideos() -> [Video] { read([Video].self, from: ownVideosFile) ?? [] }
+
+    func saveOwnVideos(_ videos: [Video]) { write(videos, to: ownVideosFile, with: .curated) }
+
+    /// Deletes the phone's own downloads not in `keep`. Returns how many went.
+    func removeOwnVideos(except keep: [Video]) -> Int {
+        let names = Set(keep.map { videoFile($0).lastPathComponent })
+        let files = (try? FileManager.default.contentsOfDirectory(at: ownDir, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { !names.contains($0.lastPathComponent) }
+            .filter { (try? FileManager.default.removeItem(at: $0)) != nil }
+            .count
+    }
     func partialFile(_ video: Video) -> URL { videosDir.appendingPathComponent("\(video.id).\(video.fileExtension).part") }
     func avatarFile(_ username: String) -> URL { avatarsDir.appendingPathComponent("\(username).jpg") }
     func posterFile(_ video: Video) -> URL { postersDir.appendingPathComponent("\(video.id).jpg") }
@@ -127,7 +148,7 @@ struct Store {
         // After any position save still waiting to be written.
         let positionFiles = [positionsFile, positionMarksFile, nowPlayingFile, playbackRulesFile]
         Self.writer.async { for file in positionFiles { try? FileManager.default.removeItem(at: file) } }
-        for dir in [videosDir, avatarsDir, postersDir] {
+        for dir in [videosDir, avatarsDir, postersDir, ownDir] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }

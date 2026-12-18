@@ -327,3 +327,18 @@ The iPhone companion, caught up with the Android app (version in step with the M
 
 - Share on a long video now asks: YouTube link or the video file. The video file opens the system share sheet as before
 - YouTube link opens Curated's own sheet, which copies the link straight away. Start at copies it again with YouTube's &t=, so it opens from where you are (or where you left off)
+
+## 2026-12-11 · Download test (branch ios-download-test)
+
+- A separate test app, DL Test (`local.curated.ios.dltest`, target `CuratedDLTest`), checks whether the iPhone can download videos itself: Python 3.14 and yt-dlp run inside the app, YouTube's JS challenge is solved in JavaScriptCore instead of Deno, and YouTube's separate video and audio are joined with AVFoundation instead of ffmpeg. Curated itself is unchanged
+- On the iPhone 16: a 1080p YouTube Short (26 MB) in about 35 s, a TikTok in 4 s, both playable. Run `DownloadTest/fetch.sh` before building (DL Test 0.1 build 2)
+
+## 2026-12-11 · Download on This iPhone
+
+- Settings → Sync has Download on This iPhone, under Away from your Mac: new short videos from your creators straight from TikTok and YouTube, following each creator's settings on the Mac (day window or keep count, minimum views, See Less, Snooze), and only posts newer than the Mac's newest download. Keep Curated open while it runs; Stop ends it between videos
+- They play like any other video and count as watched everywhere. Your Mac downloads them too at its next download; the iPhone keeps its own copy rather than fetching the Mac's, and drops any the Mac skipped
+- Python and yt-dlp now run inside the app (YouTube's challenge in JavaScriptCore, separate video and audio joined without re-encoding). The DL Test app's code is gone
+
+## 2026-12-18 · Build 78
+
+- Build number raised to 78, so the app with Download on This iPhone can be told apart from the 2.5 build 74 before it. No other changes

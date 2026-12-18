@@ -48,6 +48,12 @@ private struct SuggestedPlatformCard: View {
             if on { status }
         }
         .card()
+        // The dashed pink ring suggested creators' avatars wear, faded while the feed is off.
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Suggested.pink.opacity(on ? 1 : 0.4),
+                              style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5]))
+        }
         .frame(maxHeight: .infinity, alignment: .top)
     }
 

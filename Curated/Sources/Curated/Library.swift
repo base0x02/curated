@@ -173,6 +173,39 @@ enum Library {
         }
     }
 
+    /// Every folder in the library that Curated made: the creators' (short and long), playlists, Vines and suggestions.
+    static func ownedFolders(creators: [Creator], settings: AppSettings) -> [URL] {
+        let names = Set(creators.flatMap { [$0.id, $0.longFormFolderName] })
+        let prefixes = ["youtube@", "youtube-long@", "youtube-playlist@", Vine.folderPrefix, "suggested@", "suggested-"]
+        let entries = (try? FileManager.default.contentsOfDirectory(at: settings.libraryURL, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        return entries.filter { url in
+            let name = url.lastPathComponent
+            return (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                && (names.contains(name) || prefixes.contains { name.hasPrefix($0) })
+        }
+    }
+
+    /// Deletes every watched video that isn't bookmarked (and its poster), in every folder Curated made, as Clean Up
+    /// Now's Watched Videos does. Download archives still list them, so they never come back. For
+    /// `deleteWatchedOnDownload`, from the app and the overnight job, so it reads the marks from disk.
+    @discardableResult
+    static func deleteWatched(creators: [Creator], settings: AppSettings) -> Int {
+        let played = PlayedStore.playedIDs()
+        guard !played.isEmpty else { return 0 }
+        let bookmarked = BookmarkStore.bookmarkedIDs()
+        let fm = FileManager.default
+        var removed = 0
+        for folder in ownedFolders(creators: creators, settings: settings) {
+            for file in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            where videoExtensions.contains(file.pathExtension.lowercased()) {
+                guard let (_, id) = parseFilename(file), played.contains(id), !bookmarked.contains(id) else { continue }
+                if (try? fm.removeItem(at: file)) != nil { removed += 1 }
+                try? fm.removeItem(at: file.deletingPathExtension().appendingPathExtension("jpg"))
+            }
+        }
+        return removed
+    }
+
     @discardableResult
     static func deleteVideos(in folder: URL, olderThan cutoff: TimeInterval, keeping: Set<String> = []) -> Int {
         videos(in: folder, olderThan: cutoff, keeping: keeping)

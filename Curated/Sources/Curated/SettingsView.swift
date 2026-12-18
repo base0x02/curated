@@ -968,6 +968,23 @@ private struct StorageSettings: View {
                             .toggleStyle(.switch)
                     }
                     .card()
+                    HStack(spacing: 14) {
+                        Image(systemName: "eye.slash.fill")
+                            .font(.title2).foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(.teal.gradient, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Delete watched videos on each download").font(.body.weight(.medium))
+                            Text("Short and long videos, Vines and suggestions, when each download starts. Bookmarks are always kept. Deleted videos are never downloaded again.")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 12)
+                        Toggle("Delete watched videos on each download", isOn: $model.settings.deleteWatchedOnDownload)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                    .card()
                 }
 
                 CardGroup("Clean Up Now", note: "Bookmarked videos are never deleted. Your phone drops deleted videos on its next sync.") {

@@ -339,6 +339,8 @@ struct AppSettings: Codable, Equatable {
     var cookieBrowser: CookieBrowser = .none
     var youtubeCookieBrowser: CookieBrowser = .none
     var deleteOutsideWindow = false
+    /// Each download starts by deleting every watched video that isn't bookmarked (`Library.deleteWatched`).
+    var deleteWatchedOnDownload = false
     var timeLimitMinutes = 10
     var playbackRules = PlaybackRules()
     /// For TikTok creators; the key predates YouTube support.
@@ -346,6 +348,8 @@ struct AppSettings: Codable, Equatable {
     var downloadYouTubeOnLaunch = false
     var syncEnabled = false
     var syncDiscoverable = true
+    /// USB sync through `adb reverse` (see UsbSync.swift).
+    var usbSyncEnabled = true
     /// Experimental: download Vine classics from divine.video and mix them into Automix (see Vine.swift).
     var vineEnabled = false
     /// How many new Vines each download fetches.
@@ -396,12 +400,14 @@ struct AppSettings: Codable, Equatable {
         // Before it had its own setting, YouTube used the TikTok browser.
         youtubeCookieBrowser = try c.decodeIfPresent(CookieBrowser.self, forKey: .youtubeCookieBrowser) ?? cookieBrowser
         deleteOutsideWindow = try c.decodeIfPresent(Bool.self, forKey: .deleteOutsideWindow) ?? d.deleteOutsideWindow
+        deleteWatchedOnDownload = try c.decodeIfPresent(Bool.self, forKey: .deleteWatchedOnDownload) ?? d.deleteWatchedOnDownload
         timeLimitMinutes = try c.decodeIfPresent(Int.self, forKey: .timeLimitMinutes) ?? d.timeLimitMinutes
         playbackRules = (try? c.decodeIfPresent(PlaybackRules.self, forKey: .playbackRules)) ?? d.playbackRules
         downloadOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .downloadOnLaunch) ?? d.downloadOnLaunch
         downloadYouTubeOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .downloadYouTubeOnLaunch) ?? d.downloadYouTubeOnLaunch
         syncEnabled = try c.decodeIfPresent(Bool.self, forKey: .syncEnabled) ?? d.syncEnabled
         syncDiscoverable = try c.decodeIfPresent(Bool.self, forKey: .syncDiscoverable) ?? d.syncDiscoverable
+        usbSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .usbSyncEnabled) ?? d.usbSyncEnabled
         vineEnabled = try c.decodeIfPresent(Bool.self, forKey: .vineEnabled) ?? d.vineEnabled
         vineBatchSize = try c.decodeIfPresent(Int.self, forKey: .vineBatchSize) ?? d.vineBatchSize
         evenOutVolume = try c.decodeIfPresent(Bool.self, forKey: .evenOutVolume) ?? d.evenOutVolume

@@ -16,7 +16,7 @@ New to building apps? See **[INSTALL.md](INSTALL.md)** for step-by-step setup on
 | `icons and logos/` | Source artwork for the icons, wordmarks and holiday themes. |
 | `divine/` | A stand-alone script for browsing the classic Vine archive (the app has its own built-in version). |
 
-The phones never talk to TikTok or YouTube. Only the Mac downloads. Phones just copy what the Mac already has.
+The Mac does the downloading, and phones copy what it already has. The one exception is the iPhone app's optional **Settings → Sync → Download on This iPhone**, which fetches new short videos straight from TikTok and YouTube while you're away from the Mac.
 
 ## Getting started
 

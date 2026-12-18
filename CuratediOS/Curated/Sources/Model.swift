@@ -46,6 +46,9 @@ struct Creator: Codable, Identifiable, Hashable {
     /// API 12: See Less is on (about one most-viewed video per day window), and when a snooze ends (only while snoozed).
     var seeLess: Bool?
     var snoozedUntil: Date?
+    /// API 13: how the Mac downloads this creator's short videos, so this phone can download new ones itself while
+    /// away from the Mac (`PhoneDownloader`). Nil for playlists, Vines, suggestions, long-only channels and older Macs.
+    var shortRules: ShortRules?
     var isSuggested: Bool { suggested == true || isSuggestedKey(username) }
     var isPlaylist: Bool { playlist == true }
     var isVine: Bool { vine == true || username.hasPrefix(vineKeyPrefix) }
@@ -112,6 +115,10 @@ struct Video: Codable, Identifiable, Hashable {
     var hasPoster: Bool?
     /// Long videos picked by hand on the Mac from a creator's older videos: when. They come first until watched.
     var pickedAt: Date?
+    /// Downloaded by this phone itself (`PhoneDownloader`), not synced from the Mac: kept in `library/own/` and listed
+    /// in `ownvideos.json`, never sent by the Mac. When was in `downloadedAt`.
+    var own: Bool?
+    var downloadedAt: Date?
 
     var isLong: Bool { form == .long }
     /// For long videos: the title, or the caption if there's no title.
@@ -119,6 +126,19 @@ struct Video: Codable, Identifiable, Hashable {
         if let title, !title.isEmpty { return title }
         return caption.isEmpty ? "Untitled" : caption
     }
+}
+
+/// API 13, the Mac's `ShortRules`: TikTok or YouTube, the handle (and YouTube channel id, for its Shorts feed), the
+/// keep rule and minimum views, and the post time of the newest video the Mac ever downloaded for this creator.
+struct ShortRules: Codable, Hashable {
+    let platform: String
+    let handle: String
+    var channelID: String?
+    var minViews: Int?
+    var keepVideos: Int?
+    var newestDownload: Date?
+
+    var isYouTube: Bool { platform == "youtube" }
 }
 
 /// A creator's videos of one form that are fully downloaded on this phone: newest first, or a playlist's own order.

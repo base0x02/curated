@@ -22,6 +22,8 @@ import UIKit
 ///   -curatedTestReopen                  (already paired) after a sync, play the first long video, pause it past the limit for a fresh
 ///                                       item, resume, and log where it ended up (Documents/diagnostics.log)
 ///   -curatedTestArtwork                 log the lock screen's picture for what's playing, and the frame the first video would give (Documents/diagnostics.log)
+///   -curatedTestPhoneDownload           after the pairing's sync, Download on This iPhone, then sync again, logging each
+///                                       (Documents/diagnostics.log)
 @MainActor
 enum TestHooks {
     static func apply(_ app: AppState, _ playback: Playback) {
@@ -53,7 +55,15 @@ enum TestHooks {
             guard parts.count == 3, let port = Int(parts[1]) else { return }
             Task {
                 if app.pairing == nil { _ = await app.pair(host: parts[0], port: port, code: parts[2]) }
-                await app.sync()
+                let first = await app.sync()
+                guard info.arguments.contains("-curatedTestPhoneDownload") else { return }
+                Diagnostics.log("Test phone download: first sync \(first); \(app.phoneDownloadCreators.count) creators with rules")
+                app.downloadOnPhone()
+                while app.isPhoneDownloading { try? await Task.sleep(for: .seconds(1)) }
+                let own = app.ownVideos.map { "\($0.creator)/\($0.id) \($0.size / 1000) KB" }.joined(separator: ", ")
+                Diagnostics.log("Test phone download: \(app.phoneDownloadMessage ?? "-"); own: \(own)")
+                let second = await app.sync()
+                Diagnostics.log("Test phone download: second sync \(second); own after: \(app.ownVideos.count); short videos showing: \(app.libraries.reduce(0) { $0 + $1.videos.count })")
             }
         }
         if info.arguments.contains("-curatedTestSpeed") {

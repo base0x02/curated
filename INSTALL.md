@@ -71,7 +71,17 @@ You install the app on your own device straight from Xcode. A free Apple account
 
 Open Xcode → **Settings → Accounts**, click **+**, choose **Apple ID** and sign in.
 
-### 2. Open the project
+### 2. Fetch Python and yt-dlp, then open the project
+
+The iPhone app can download videos itself, using a copy of Python and yt-dlp that isn't kept in this repo. Fetch them once (about 134 MB), or the app won't build. If you don't have a GitHub account, make a free one first, because `gh auth login` asks you to sign in.
+
+```sh
+brew install python@3.14 gh
+gh auth login
+~/curated/CuratediOS/Downloader/fetch.sh
+```
+
+Then open the project:
 
 ```sh
 open ~/curated/CuratediOS/Curated.xcodeproj

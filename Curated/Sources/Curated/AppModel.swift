@@ -119,13 +119,16 @@ final class AppModel {
     @ObservationIgnored var syncServer: SyncServer?
     @ObservationIgnored var failedPairings = 0
     @ObservationIgnored var pairingTimeout: Task<Void, Never>?
-    /// USB sync through `adb reverse` (see UsbSync.swift). On at every launch rather than saved.
-    var usbSyncEnabled = true {
-        didSet { updateUsbSync() }
+    /// USB sync through `adb reverse` (see UsbSync.swift). Saved with the settings.
+    var usbSyncEnabled: Bool {
+        get { settings.usbSyncEnabled }
+        set { settings.usbSyncEnabled = newValue }
     }
     /// Connected Android phones, and whether each one's USB sync reaches this Mac.
     var usbDevices: [AdbReverse.Device] = []
     @ObservationIgnored var usbSyncTask: Task<Void, Never>?
+    /// USB sync was on at the last update, so turning it off should stop adb.
+    @ObservationIgnored var usbSyncWasOn = false
 
     private var runner: ProcessRunner?
 
@@ -140,7 +143,9 @@ final class AppModel {
                 || newValue.suggested.youtube != config.settings.suggested.youtube
             let syncChanged = newValue.syncEnabled != config.settings.syncEnabled
                 || newValue.syncDiscoverable != config.settings.syncDiscoverable
+            let usbChanged = newValue.usbSyncEnabled != config.settings.usbSyncEnabled
             config.settings = newValue
+            if usbChanged && !syncChanged { updateUsbSync() }
             if scheduleChanged { Scheduler.sync(newValue) }
             if libraryChanged { reloadLibrary() }
             if syncChanged { updateSyncServer() }
@@ -627,16 +632,7 @@ final class AppModel {
 
     /// Every folder in the library that Curated made: each creator's (short and long), playlists' and Vines'. Anything
     /// else someone keeps in there is left alone.
-    func libraryFolders() -> [URL] {
-        let names = Set(config.creators.flatMap { [$0.id, $0.longFormFolderName] })
-        let prefixes = ["youtube@", "youtube-long@", "youtube-playlist@", Vine.folderPrefix, "suggested@", "suggested-"]
-        let entries = (try? FileManager.default.contentsOfDirectory(at: settings.libraryURL, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-        return entries.filter { url in
-            let name = url.lastPathComponent
-            return (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-                && (names.contains(name) || prefixes.contains { name.hasPrefix($0) })
-        }
-    }
+    func libraryFolders() -> [URL] { Library.ownedFolders(creators: config.creators, settings: settings) }
 
     /// Moves every creator's folder to the Trash: the videos, posters, avatars and download history. Creators,
     /// categories, settings and watched marks stay, so the next download starts the library afresh. Returns how many
@@ -922,6 +918,13 @@ final class AppModel {
             var total = 0
             DownloadLog.beginRun("Download from the app" + (vine ? ", with Vines" : ""), settings: settings)
             let log = DownloadLog.tee { line in Task { @MainActor in self.appendLog(line) } }
+            if settings.deleteWatchedOnDownload {
+                let removed = Library.deleteWatched(creators: followed, settings: settings)
+                if removed > 0 {
+                    log("Deleted \(removed) watched video\(removed == 1 ? "" : "s")")
+                    reloadLibrary()
+                }
+            }
             if vine {
                 statuses[Vine.feedID] = .downloading
                 let began = Date()
