@@ -234,8 +234,8 @@ struct GlassBookmarkButton: View {
         }
     }
 }
-/// A short video's buttons over the player: speed, autoplay and bookmark, then More with the rest (`extra` first, then
-/// Watch Later, watched, Share and picture in picture). The same on iPhone, iPad and iPhone Duo.
+/// A short video's buttons over the player: speed, Watch Later and bookmark, then More with the rest (`extra` first, then
+/// autoplay, watched, Share and picture in picture). The same on iPhone, iPad and iPhone Duo.
 struct ShortVideoButtons<Extra: View>: View {
     let video: Video
     var axis: Axis = .vertical
@@ -244,8 +244,15 @@ struct ShortVideoButtons<Extra: View>: View {
     var body: some View {
         let layout = axis == .vertical ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 10))
         layout {
+            ExternalDisplayButton()
             SpeedCycleButton()
-            AutoplayButton(form: .short)
+            WatchLaterControl(video: video) { symbol in
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .glassBackground(in: Circle(), interactive: true)
+            }
             GlassBookmarkButton(video: video)
             Menu {
                 extra()
@@ -267,22 +274,14 @@ extension ShortVideoButtons where Extra == EmptyView {
         self.init(video: video, axis: axis) { EmptyView() }
     }
 }
-/// The More menu's items for a video: Watch Later, watched, Share and picture in picture.
+/// The More menu's items for a short video: autoplay, watched, Share and picture in picture.
 struct VideoMoreItems: View {
     @Environment(AppState.self) private var app
     @Environment(Playback.self) private var playback
     let video: Video
 
     var body: some View {
-        let saved = app.isSavedForLater(video)
-        let removes = saved && playback.inWatchLater
-        Button {
-            if removes { app.setWatchLater([video], false) } else { playback.saveForLater() }
-        } label: {
-            Label(removes ? "Remove from Watch Later" : "Watch Later",
-                  systemImage: saved ? "arrowshape.bounce.forward.fill" : "arrowshape.bounce.forward")
-        }
-        .disabled(playback.finished && !removes)
+        AutoplayItem(form: .short)
         let played = app.isPlayed(video)
         Button { app.setPlayed(video, !played) } label: {
             Label(played ? "Mark as Unwatched" : "Mark as Watched", systemImage: played ? "checkmark.circle.fill" : "circle")
@@ -305,6 +304,7 @@ struct LongVideoButtons: View {
 
     var body: some View {
         HStack(spacing: fullscreen ? 12 : 10) {
+            ExternalDisplayButton(touched: touched)
             SpeedMenuButton(size: fullscreen ? 44 : 40)
             AutoplayButton(form: .long, touched: touched)
             if playback.canStartPip {
@@ -372,6 +372,24 @@ struct WatchLaterControl<Label: View>: View {
         .buttonStyle(.plain)
         .disabled(playback.finished && !removes)
         .accessibilityLabel(removes ? "In Watch Later. Remove from Watch Later" : "Watch Later")
+    }
+}
+/// The same, as a toolbar item (iPhone Duo's side toolbars), with a title for the overflow menu.
+struct WatchLaterItem: View {
+    @Environment(AppState.self) private var app
+    @Environment(Playback.self) private var playback
+    let video: Video
+
+    var body: some View {
+        let saved = app.isSavedForLater(video)
+        let removes = saved && playback.inWatchLater
+        Button {
+            if removes { app.setWatchLater([video], false) } else { playback.saveForLater() }
+        } label: {
+            Label(removes ? "Remove from Watch Later" : "Watch Later",
+                  systemImage: saved ? "arrowshape.bounce.forward.fill" : "arrowshape.bounce.forward")
+        }
+        .disabled(playback.finished && !removes)
     }
 }
 extension Playback {

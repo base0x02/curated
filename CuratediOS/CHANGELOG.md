@@ -342,3 +342,14 @@ The iPhone companion, caught up with the Android app (version in step with the M
 ## 2026-12-18 · Build 78
 
 - Build number raised to 78, so the app with Download on This iPhone can be told apart from the 2.5 build 74 before it. No other changes
+
+## 2026-12-18 · Watch Later on the player, autoplay in More
+
+- Short videos: Watch Later is now always on screen, just above the bookmark, and autoplay has moved to the More menu (on iPhone Duo's side toolbar, the overflow menu). Long videos are unchanged. 2.5 (79)
+
+## 2026-12-18 · Video on an external display
+
+- With AR glasses or another display connected (iOS 27), it shows just the video on black instead of mirroring the phone, with a short video's creator and caption over the bottom. The phone becomes the controls, with "Playing on external display" where the video was; swipes, taps and hold for 2× still work. Unplugging pauses
+- A glasses button, there only while a display is connected, switches it between the video alone and mirroring the phone, and remembers the choice
+- Locking the phone no longer takes the video off the display, so it can play on there (up to iOS; not yet confirmed on the glasses)
+- `diagnostics.log` records the display's size (`External display:`) and what happens to it when the phone locks (`Locked with a display`)

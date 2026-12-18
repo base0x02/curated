@@ -12,7 +12,6 @@ struct PlayerScreen: View {
     @Environment(\.sideColumnInset) private var sideColumnInset
     let mode: PlaybackMode
 
-    @State private var captionExpanded = false
     /// iPhone Duo's outer display: the system sets the toolbar down the side, so the buttons go there.
     @State private var verticalBars = false
     /// How far the video has been dragged up (negative) or down; the controls follow it.
@@ -204,7 +203,7 @@ struct PlayerScreen: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.7))
                     .padding(32)
-            } else if !playback.isPlaying && !playback.finished && !playback.awaitingNext && playback.current != nil {
+            } else if !playback.onExternalDisplay && !playback.isPlaying && !playback.finished && !playback.awaitingNext && playback.current != nil {
                 Image(systemName: "play.fill")
                     .font(.system(size: 64))
                     .foregroundStyle(.white.opacity(0.85))
@@ -330,7 +329,7 @@ struct PlayerScreen: View {
         .overlay(alignment: .trailing) { if !sunshine { sideColumn(video) } }
     }
 
-    /// The buttons down the right edge. Short videos: speed, autoplay, bookmark and More. Long ones: autoplay, played
+    /// The buttons down the right edge. Short videos: speed, Watch Later, bookmark and More. Long ones: autoplay, played
     /// (its toggle isn't in the tray), speed, Watch Later, bookmark and share.
     private func sideColumn(_ video: Video) -> some View {
         VStack(spacing: 12) {
@@ -434,7 +433,10 @@ struct PlayerScreen: View {
 
     /// Long videos' autoplay. (Automix's Time Limit is a long press on the title or the queue button.)
     @ViewBuilder private var mixButtons: some View {
-        if mode.form == .long { AutoplayButton(form: .long) }
+        if mode.form == .long {
+            ExternalDisplayButton()
+            AutoplayButton(form: .long)
+        }
     }
 
     /// New List or Refresh for the lists, as toolbar items down the side. (Automix's Time Limit is a long press on the
@@ -448,7 +450,7 @@ struct PlayerScreen: View {
                 .disabled(nothingUnplayed && !mode.isBookmarks)
             }
         }
-        // Short videos' autoplay sits with speed and bookmark (SideToolbar).
+        // Short videos' autoplay is in the overflow menu (SideToolbar).
         if mode.form == .long { AutoplayItem(form: .long) }
     }
 
@@ -550,7 +552,7 @@ struct PlayerScreen: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
             }
         }
-        .onChange(of: video.id) { captionExpanded = false }
+        .onChange(of: video.id) { playback.captionExpanded = false }
     }
 
     private func details(_ video: Video, tabletop: Bool) -> some View {
@@ -584,13 +586,13 @@ struct PlayerScreen: View {
             if !text.isEmpty {
                 Text(text)
                     .font(.subheadline)
-                    .lineLimit(captionExpanded ? 12 : tabletop ? 6 : 2)
-                    .onTapGesture { withAnimation(.snappy) { captionExpanded.toggle() } }
+                    .lineLimit(playback.captionExpanded ? 12 : tabletop ? 6 : 2)
+                    .onTapGesture { withAnimation(.snappy) { playback.captionExpanded.toggle() } }
             }
         }
     }
 
-    /// Short videos' buttons: speed, autoplay and bookmark, then More with the queue (and Time Limit for Automix),
+    /// Short videos' buttons: speed, Watch Later and bookmark, then More with the queue (and Time Limit for Automix),
     /// clear mode and the video's other buttons.
     private func videoButtons(_ video: Video) -> some View {
         ShortVideoButtons(video: video) {

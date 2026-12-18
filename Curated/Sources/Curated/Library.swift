@@ -65,6 +65,18 @@ enum Library {
                               videos: ordered, form: form)
     }
 
+    /// A creator's short videos, with their long ones among them when those count as short (`Creator.longAsShort`).
+    static func scanShort(_ creator: Creator, settings: AppSettings) -> CreatorLibrary {
+        let short = scan(creator, settings: settings)
+        guard creator.showsLongAsShort else { return short }
+        // With Shorts turned off, the ones still on disk stay hidden.
+        let shorts = creator.downloadsShorts ? short.videos : []
+        let have = Set(shorts.map(\.id))
+        let long = scan(creator, form: .long, settings: settings).videos.filter { !have.contains($0.id) }.map(\.asShort)
+        return CreatorLibrary(creator: creator, nickname: short.nickname, avatar: short.avatar,
+                              videos: (shorts + long).sorted { $0.date > $1.date })
+    }
+
     /// Parsed videos.jsonl files, by path, with the size and date they had. The library is scanned whenever the app
     /// comes to the front, and these files only grow, so each is parsed again only once it changes.
     nonisolated(unsafe) private static var metaCache: [String: (size: Int, modified: Date, meta: [String: Meta])] = [:]

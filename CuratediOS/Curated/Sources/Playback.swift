@@ -33,9 +33,17 @@ final class Playback: NSObject {
     /// True while the video is held down for a temporary 2×.
     private(set) var isHoldingFast = false
     private(set) var isPipActive = false
+    /// A display is connected that could show the video, whether it does or mirrors the phone.
+    private(set) var displayConnected = false
+    @ObservationIgnored private var unplugTask: Task<Void, Never>?
+    private var externalScenes: Set<ObjectIdentifier> = []
+    /// The video is on an external display, and the phone is its controls.
+    var onExternalDisplay: Bool { !externalScenes.isEmpty }
     /// Clear mode: nothing over a short video until it's tapped; then the controls come up for 3 seconds after the last
     /// touch. For this session only, as on Android.
     var clearMode = false
+    /// The whole caption is showing (a tap on it), on the phone and an external display alike.
+    var captionExpanded = false
     /// AVKit's word that picture in picture can start now (a player layer is attached and its video is ready).
     private(set) var isPipPossible = false
     /// The video that has played its first moments, so its picture is surely on screen (the player layer doesn't
@@ -65,6 +73,8 @@ final class Playback: NSObject {
     /// Every layer drawing the player. Locking the screen takes the video off them so the sound can play on: iOS
     /// pauses a player that's attached to a layer once the app is in the background.
     @ObservationIgnored private let layers = NSHashTable<AVPlayerLayer>.weakObjects()
+    /// The external display's layers, which keep the video while the screen is locked.
+    @ObservationIgnored private let externalLayers = NSHashTable<AVPlayerLayer>.weakObjects()
     /// Long videos' stock players, which also let go of the player while the screen is locked.
     @ObservationIgnored private let stockPlayers = NSHashTable<AVPlayerViewController>.weakObjects()
     @ObservationIgnored private var lockedAt: Date?
@@ -696,8 +706,13 @@ final class Playback: NSObject {
 
     // MARK: Leaving the app
 
-    /// Draws the player into `layer`, unless the screen is locked.
-    func show(on layer: AVPlayerLayer) {
+    /// Draws the player into `layer`, unless the screen is locked (an external display's layer plays on).
+    func show(on layer: AVPlayerLayer, external: Bool = false) {
+        if external {
+            externalLayers.add(layer)
+            layer.player = player
+            return
+        }
         layers.add(layer)
         layer.player = lockedAt == nil ? player : nil
     }
@@ -728,7 +743,7 @@ final class Playback: NSObject {
     }
 
     /// Leaving the app pauses, except in picture in picture, which starts as the app leaves the screen, and when the
-    /// screen locks: then the sound plays on, as on Android.
+    /// screen locks: then the sound plays on, as on Android, and so does the video on an external display.
     func didEnterBackground() {
         guard !isPipActive, pipController?.isPictureInPictureActive != true else { return }
         guard let lockedAt, Date().timeIntervalSince(lockedAt) < 3 else {
@@ -758,10 +773,58 @@ final class Playback: NSObject {
             { _, observer, _, _, _ in
                 guard let observer else { return }
                 let playback = Unmanaged<Playback>.fromOpaque(observer).takeUnretainedValue()
-                DispatchQueue.main.async { MainActor.assumeIsolated { playback.lockedAt = Date() } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { playback.screenLocked() } }
             },
             "com.apple.springboard.lockcomplete" as CFString, nil, .deliverImmediately
         )
+    }
+
+    private func screenLocked() {
+        lockedAt = Date()
+        guard displayConnected else { return }
+        logLocked("now")
+        Task { [weak self] in
+            for seconds in [2, 10] {
+                try? await Task.sleep(for: .seconds(seconds))
+                guard let self, self.lockedAt != nil else { return }
+                self.logLocked("\(seconds) s on")
+            }
+        }
+    }
+
+    /// What iOS does with an external display's video once the screen locks isn't documented, so it's logged.
+    private func logLocked(_ when: String) {
+        let scenes = UIApplication.shared.connectedScenes
+            .map { "\($0.session.role == .windowApplication ? "phone" : "display") \($0.activationState.rawValue)" }
+            .sorted().joined(separator: ", ")
+        let ready = externalLayers.allObjects.map { "\($0.player != nil)/\($0.isReadyForDisplay)" }.joined(separator: ", ")
+        Diagnostics.log("Locked with a display, \(when): rate \(player.rate), at \(Int(player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0)) s, "
+            + "app \(UIApplication.shared.applicationState.rawValue), scenes [\(scenes)], display layers attached/ready [\(ready)]")
+    }
+
+    // MARK: External display
+
+    func displayAvailable(_ available: Bool) {
+        guard available != displayConnected else { return }
+        displayConnected = available
+        Diagnostics.log("External display: \(available ? "connected" : "disconnected")")
+        // Unplugged while it had the video: wait rather than carry on from the phone. A display can drop for an instant as
+        // it connects, which doesn't count.
+        unplugTask?.cancel()
+        guard !available, app.videoOnExternalDisplay, isPlaying else { return }
+        unplugTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.7))
+            // Locked, the display may only look gone; really unplugging it pauses anyway, as its sound output goes.
+            guard !Task.isCancelled, let self, !self.displayConnected, self.lockedAt == nil else { return }
+            self.pause()
+        }
+    }
+
+    func externalScene(_ id: ObjectIdentifier, showing: Bool) {
+        if showing { externalScenes.insert(id) } else { externalScenes.remove(id) }
+        // Otherwise iOS pauses a video that's on a layer when the screen locks.
+        player.audiovisualBackgroundPlaybackPolicy = onExternalDisplay ? .continuesIfPossible : .automatic
+        Diagnostics.log("External display: video \(showing ? "on" : "off")")
     }
 
     // MARK: Picture in picture

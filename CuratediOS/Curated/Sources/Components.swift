@@ -236,18 +236,36 @@ struct VideoRow: View {
     }
 }
 
+/// The video on the phone's screen, or a note in its place while it's on an external display.
+struct VideoSurface: View {
+    let playback: Playback
+    var gravity: AVLayerVideoGravity = .resizeAspect
+    var pip = true
+    var onReadyForDisplay: (() -> Void)?
+
+    var body: some View {
+        if playback.onExternalDisplay {
+            ExternalPlaceholder(small: !pip)
+        } else {
+            PlayerSurface(playback: playback, gravity: gravity, pip: pip, onReadyForDisplay: onReadyForDisplay)
+        }
+    }
+}
+
 /// The shared AVPlayer drawn into a layer. The on-screen one also drives picture in picture.
-struct VideoSurface: UIViewRepresentable {
+struct PlayerSurface: UIViewRepresentable {
     let playback: Playback
     var gravity: AVLayerVideoGravity = .resizeAspect
     /// Whether this layer can be the one picture in picture uses (not the mini player's thumbnail).
     var pip = true
+    /// On an external display, where the video plays on while the phone is locked.
+    var external = false
     /// Called on the main thread when the layer draws its first frame of a new video.
     var onReadyForDisplay: (() -> Void)?
 
     func makeUIView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
-        playback.show(on: view.playerLayer)
+        playback.show(on: view.playerLayer, external: external)
         view.playerLayer.videoGravity = gravity
         view.backgroundColor = .clear
         view.onReadyForDisplay = onReadyForDisplay
@@ -283,7 +301,7 @@ struct VideoBackdrop: View {
     let playback: Playback
 
     var body: some View {
-        if !app.lowPower { LiveBackdrop(playback: playback) }
+        if !app.lowPower && !playback.onExternalDisplay { LiveBackdrop(playback: playback) }
     }
 }
 

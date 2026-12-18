@@ -48,7 +48,9 @@ struct SwipeableVideo: View {
             let height = geo.size.height
             let width = leading && !fills ? min(geo.size.width, height * (playback.videoAspect ?? 9 / 16)) : geo.size.width
             ZStack {
-                if dragOffset < 0, let next = playback.upNext {
+                if playback.onExternalDisplay {
+                    // Nothing slides in: the video is on the other display.
+                } else if dragOffset < 0, let next = playback.upNext {
                     VideoStill(url: app.store.videoFile(next), fill: fills).offset(y: height + dragOffset)
                 } else if dragOffset > 0, let previous = playback.previousVideo {
                     VideoStill(url: app.store.videoFile(previous), fill: fills).offset(y: -height + dragOffset)
@@ -56,13 +58,13 @@ struct SwipeableVideo: View {
                 ZStack {
                     VideoSurface(playback: playback, gravity: fills ? .resizeAspectFill : .resizeAspect,
                                  onReadyForDisplay: { coverID = nil })
-                    if let current = playback.current, coverID == current.id {
+                    if let current = playback.current, coverID == current.id, !playback.onExternalDisplay {
                         VideoStill(url: app.store.videoFile(current), fill: fills)
                     }
                 }
                 .frame(width: width, height: height)
                 .clipped()
-                .offset(y: dragOffset)
+                .offset(y: playback.onExternalDisplay ? 0 : dragOffset)
             }
             .frame(width: width, height: height)  // At the leading edge (the reader's origin) when narrowed.
             .onAppear { screenHeight = height }

@@ -399,7 +399,8 @@ enum DownloadEngine {
             result.belowMinViews += part.belowMinViews
             result.error = result.error ?? part.error
             // Short videos only: new ones, and the first time, everything downloaded before.
-            if form == .short, !creator.playlist, settings.evenOutVolume, !runner.isCancelled {
+            // Long ones counted as short too, since they play in the same mixes.
+            if form == .short || creator.showsLongAsShort, !creator.playlist, settings.evenOutVolume, !runner.isCancelled {
                 await Loudness.normalize(folder: Library.folder(for: creator, form: form, settings: settings),
                                          runner: runner, log: log, label: label(creator, form: form))
             }

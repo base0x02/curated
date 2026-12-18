@@ -447,3 +447,8 @@ Release of everything since 1.5: phone sync with the Fold and the new pairing sc
 
 - Settings → Storage has Delete watched videos on each download, off by default: each download, from the app or on the schedule, starts by deleting every watched short and long video, Vine and suggestion. Bookmarks are always kept, and deleted videos are never downloaded again
 - The TikTok and YouTube cards in Suggested's settings wear the dashed pink ring suggested creators' avatars have, faded while the feed is off (in 2.5 build 48)
+
+## 2026-12-18 · Long videos in Short, per creator
+
+- Creators & Downloads: a YouTube creator with Long Videos on has Show Long Videos in Short. Their long videos then play in the short mixes, Top lists and their short queue instead of the long ones, with the title as the caption, on the Mac and on phones after the next sync (no phone update needed)
+- They're still picked and downloaded as long videos, stay until watched whatever their age, and get their volume evened out like other short videos (2.5 build 49)

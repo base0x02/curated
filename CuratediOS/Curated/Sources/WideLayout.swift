@@ -376,7 +376,7 @@ struct SideToolbar<MixItems: View>: ViewModifier {
     /// Grouped as Apple's iPhone Duo guidelines ask: navigation (the queue) at the top, then the mix's own items, then
     /// Share, speed, and Watch Later/bookmark/watched, each group spaced by the system rather than by hand. When the bar
     /// runs out of room, Share, speed and picture in picture go to the overflow menu before the queue and the marks.
-    /// Short videos keep only speed, autoplay and bookmark on the bar, with the rest in the system's overflow menu, like
+    /// Short videos keep only speed, Watch Later and bookmark on the bar, with the rest in the system's overflow menu, like
     /// the More button over the other players.
     @available(iOS 27.1, *)
     private func sideToolbar(_ content: Content) -> some View {
@@ -386,8 +386,9 @@ struct SideToolbar<MixItems: View>: ViewModifier {
                     ToolbarItemGroup(placement: .topBarTrailing) { mixItems() }
                         .visibilityPriority(.low)
                     ToolbarItemGroup(placement: .bottomBar) {
+                        ExternalDisplayItem()
                         speedItem
-                        AutoplayItem(form: .short)
+                        WatchLaterItem(video: video)
                         bookmarkItem(video)
                     }
                     .visibilityPriority(.high)
@@ -398,6 +399,7 @@ struct SideToolbar<MixItems: View>: ViewModifier {
                 } else {
                     ToolbarItemGroup(placement: .topBarLeading) {
                         Button(action: showQueue) { Label("Queue", systemImage: "list.bullet") }
+                        ExternalDisplayItem()
                     }
                     .visibilityPriority(.high)
                     ToolbarItemGroup(placement: .topBarTrailing) {

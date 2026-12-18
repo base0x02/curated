@@ -71,6 +71,10 @@ final class AppState {
         landscapeChoices[landscapeKey(form, unfolded: unfolded)] = allowed
     }
     /// A lighter aurora, and no blurred fill behind short videos, to use less battery. Off by default.
+    /// A connected display (AR glasses) shows just the video; off, it mirrors the phone.
+    var videoOnExternalDisplay = UserDefaults.standard.object(forKey: "videoOnExternalDisplay") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(videoOnExternalDisplay, forKey: "videoOnExternalDisplay") }
+    }
     var lowPower = UserDefaults.standard.bool(forKey: "lowPower") {
         didSet { UserDefaults.standard.set(lowPower, forKey: "lowPower") }
     }

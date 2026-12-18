@@ -651,6 +651,8 @@ struct LongVideoPlayer: View {
         let ended = playback.finished || playback.awaitingNext
         ZStack {
             VideoSurface(playback: playback)
+                // Its note would sit under the play button.
+                .opacity(playback.onExternalDisplay && controlsShown && !controlsBelow ? 0 : 1)
                 .aspectRatio(playback.videoAspect ?? 16 / 9, contentMode: .fit)
                 .scaleEffect(fullscreen ? zoom.scale : 1)
                 .offset(fullscreen ? zoom.pan : .zero)

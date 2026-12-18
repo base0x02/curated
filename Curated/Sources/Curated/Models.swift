@@ -68,6 +68,10 @@ struct Creator: Codable, Identifiable, Hashable {
     /// YouTube only: download the channel's Shorts, its long videos, or both (at least one). TikTok is always short.
     var shorts = true
     var longForm = false
+    /// A channel whose long videos count as short ones (say, a few minutes each): they're in the short sidebar, mixes
+    /// and phones' short videos instead of the long ones. Their files stay in the long folder, so they're still
+    /// downloaded as long videos and never deleted for their age.
+    var longAsShort = false
     /// The highest resolution long videos are downloaded at (e.g. 720 for 720p); nil is Best, the highest H.264
     /// YouTube offers (which is 1080p). Builds before 1.7 read nil as 1080, the same thing in practice.
     var longFormHeight: Int? = nil
@@ -131,6 +135,11 @@ struct Creator: Codable, Identifiable, Hashable {
     /// A channel with long videos on, whose older videos can be listed to pick from. A playlist's are all listed anyway.
     var canPickOlderLong: Bool { downloadsLongForm && !playlist }
 
+    /// Whether the long videos are listed as short ones (`longAsShort`, while long videos are on).
+    var showsLongAsShort: Bool { longAsShort && downloadsLongForm && !playlist }
+    /// Whether this creator has anything to show among the short videos.
+    var showsInShort: Bool { downloadsShorts || showsLongAsShort }
+
     func downloads(_ form: VideoForm) -> Bool { form == .short ? downloadsShorts : downloadsLongForm }
 
     var profileURL: URL {
@@ -166,6 +175,7 @@ struct Creator: Codable, Identifiable, Hashable {
         minViews = try c.decodeIfPresent(Int.self, forKey: .minViews)
         shorts = try c.decodeIfPresent(Bool.self, forKey: .shorts) ?? true
         longForm = try c.decodeIfPresent(Bool.self, forKey: .longForm) ?? false
+        longAsShort = try c.decodeIfPresent(Bool.self, forKey: .longAsShort) ?? false
         longFormHeight = try c.decodeIfPresent(Int.self, forKey: .longFormHeight)
         playlist = try c.decodeIfPresent(Bool.self, forKey: .playlist) ?? false
         playlistLimit = try c.decodeIfPresent(Int.self, forKey: .playlistLimit)
@@ -526,6 +536,13 @@ struct Video: Identifiable, Hashable {
     var details = ""
     /// The file's size in bytes, read when the library is scanned.
     var size: Int64 = 0
+
+    /// A long video as a short one (`Creator.longAsShort`). Its caption is its title: a long video's description is
+    /// mostly links.
+    var asShort: Video {
+        Video(id: id, creator: creator, url: url, date: date, caption: title.isEmpty ? caption : title,
+              duration: duration, viewCount: viewCount, form: .short, title: title, details: details, size: size)
+    }
 
     /// For long videos: the title, or the caption if there's no title.
     var displayTitle: String { !title.isEmpty ? title : !caption.isEmpty ? caption : "Untitled" }

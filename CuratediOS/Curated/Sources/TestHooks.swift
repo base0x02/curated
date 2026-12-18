@@ -43,7 +43,7 @@ enum TestHooks {
         if info.arguments.contains("-curatedLandscape") {
             Task {
                 try? await Task.sleep(for: .seconds(1))
-                let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+                let scene = UIApplication.shared.mainWindowScene
                 scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
             }
         }

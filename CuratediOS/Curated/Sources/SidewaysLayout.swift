@@ -88,7 +88,7 @@ struct SidewaysLayout: View {
     }
 
     private func findIsland() {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let scene = UIApplication.shared.mainWindowScene
         // Landscape left: the home indicator's end of the phone on the left, its top on the right.
         islandOnRight = scene?.effectiveGeometry.interfaceOrientation == .landscapeLeft
     }
@@ -111,7 +111,6 @@ struct SideTray: View {
     @Environment(Playback.self) private var playback
     @Environment(Router.self) private var router
     @State private var collapsed = false
-    @State private var captionExpanded = false
 
     var body: some View {
         if let video = playback.current, let mode = playback.mode {
@@ -138,7 +137,7 @@ struct SideTray: View {
                     if dy < -24 && collapsed { withAnimation(.snappy) { collapsed = false } }
                 }
             )
-            .onChange(of: video.id) { captionExpanded = false }
+            .onChange(of: video.id) { playback.captionExpanded = false }
         }
     }
 
@@ -210,8 +209,8 @@ struct SideTray: View {
         if !text.isEmpty {
             Text(text)
                 .font(.subheadline)
-                .lineLimit(captionExpanded ? 8 : 2)
-                .onTapGesture { withAnimation(.snappy) { captionExpanded.toggle() } }
+                .lineLimit(playback.captionExpanded ? 8 : 2)
+                .onTapGesture { withAnimation(.snappy) { playback.captionExpanded.toggle() } }
         }
     }
 

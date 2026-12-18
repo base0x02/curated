@@ -189,7 +189,7 @@ struct PlayerPane: View {
                         // Full height, under the status bar and home indicator, like the phone player: only the
                         // controls and caption need the safe area.
                         .ignoresSafeArea(edges: .vertical)
-                    if !playback.isPlaying && !playback.finished && !playback.awaitingNext {
+                    if !playback.onExternalDisplay && !playback.isPlaying && !playback.finished && !playback.awaitingNext {
                         Image(systemName: "play.fill")
                             .font(.system(size: 64))
                             .foregroundStyle(.white.opacity(0.85))
@@ -356,7 +356,7 @@ struct PlayerPane: View {
     }
 }
 
-/// The playing video's buttons in the top bar: short videos' speed, autoplay, bookmark and More; long videos' speed,
+/// The playing video's buttons in the top bar: short videos' speed, Watch Later, bookmark and More; long videos' speed,
 /// autoplay, picture in picture and bookmark.
 struct VideoTopButtons: View {
     @Environment(Playback.self) private var playback

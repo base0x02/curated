@@ -18,9 +18,9 @@ final class AppModel {
     var config = Config.load() {
         didSet { config.save() }
     }
-    /// Every creator's short videos (TikTok, YouTube Shorts). Creators & Downloads and phone sync use these.
+    /// Every creator's short videos (TikTok, YouTube Shorts, and long ones counted as short: `Creator.longAsShort`). Creators & Downloads and phone sync use these.
     var libraries: [CreatorLibrary] = []
-    /// Long YouTube videos, for creators who have them turned on. Not synced to phones (yet).
+    /// Long YouTube videos, for creators who have them turned on and not counted as short.
     var longLibraries: [CreatorLibrary] = []
     /// Vine authors (see Vine.swift), while Vine is turned on. Short videos, but kept apart from `libraries` so they
     /// stay out of Top lists, Creators & Downloads' creator list and phones that don't ask for them.
@@ -170,8 +170,9 @@ final class AppModel {
 
     func reloadLibrary() {
         let settings = config.settings
-        libraries = config.creators.map { Library.scan($0, settings: settings) }
-        longLibraries = config.creators.filter(\.downloadsLongForm).map { Library.scan($0, form: .long, settings: settings) }
+        libraries = config.creators.map { Library.scanShort($0, settings: settings) }
+        longLibraries = config.creators.filter { $0.downloadsLongForm && !$0.showsLongAsShort }
+            .map { Library.scan($0, form: .long, settings: settings) }
         // The Suggestions playlist, after the real ones, once anything has been downloaded to it.
         if FileManager.default.fileExists(atPath: Library.folder(for: Creator.suggestions.id, settings: settings).path) {
             longLibraries.append(Library.scan(.suggestions, form: .long, settings: settings))
@@ -245,7 +246,7 @@ final class AppModel {
     /// phone sync), even with Shorts on.
     func watchLibraries(_ form: VideoForm, in category: UUID? = nil) -> [CreatorLibrary] {
         let all = form == .long ? longLibraries : libraries.filter {
-            $0.creator.downloadsShorts && !($0.creator.downloadsLongForm && $0.videos.isEmpty)
+            $0.creator.showsInShort && !($0.creator.downloadsLongForm && $0.videos.isEmpty)
         }
         guard let category else { return all }
         return all.filter { $0.creator.category == category }
@@ -579,7 +580,10 @@ final class AppModel {
             if creatorID == Vine.feedID {
                 Vine.forget(gone, settings: config.settings)
             } else {
-                Library.forget(Set(gone.map(\.id)), in: Library.folder(for: creatorID, settings: config.settings))
+                // Each from its own folder's history: a long video counted as short is in the long one.
+                for (folder, videos) in Dictionary(grouping: gone, by: { $0.url.deletingLastPathComponent() }) {
+                    Library.forget(Set(videos.map(\.id)), in: folder)
+                }
             }
             trimmed += gone.count
             let name = creatorID == Vine.feedID ? "Vine" : library(for: creatorID)?.displayName ?? creatorID
@@ -834,6 +838,13 @@ final class AppModel {
         reloadLibrary()
     }
 
+    /// Whether a channel's long videos count as short ones (`Creator.longAsShort`).
+    func setLongAsShort(_ on: Bool, for creatorID: String) {
+        guard let i = config.creators.firstIndex(where: { $0.id == creatorID }), config.creators[i].longAsShort != on else { return }
+        config.creators[i].longAsShort = on
+        reloadLibrary()
+    }
+
     /// The highest resolution to download this creator's long videos at. Videos already downloaded stay as they are.
     /// nil is Best.
     func setLongFormHeight(_ height: Int?, for creatorID: String) {
@@ -1007,7 +1018,7 @@ final class AppModel {
             let log = DownloadLog.tee { line in Task { @MainActor in self.appendLog(line) } }
             await DownloadEngine.pendingLong(creators, settings: settings, runner: runner, log: log) { @MainActor creator, result in
                 guard self.longPick?.runner === runner else { return }
-                let name = self.library(for: creator.id, form: .long)?.displayName ?? creator.username
+                let name = (self.library(for: creator.id, form: .long) ?? self.library(for: creator.id))?.displayName ?? creator.username
                 self.longPick?.add(result.pending, error: result.error.map { "\(name): \($0)" })
             }
             if longPick?.runner === runner { longPick?.loading = false }
@@ -1082,7 +1093,7 @@ final class AppModel {
         guard !isDownloading, creator.canPickOlderLong else { return }
         let runner = ProcessRunner()
         var pick = LongPick(runner: runner, kind: .older)
-        pick.creatorName = library(for: creator.id, form: .long)?.displayName ?? "@\(creator.username)"
+        pick.creatorName = (library(for: creator.id, form: .long) ?? library(for: creator.id))?.displayName ?? "@\(creator.username)"
         longPick = pick
         let settings = config.settings
         let excluding = played.union((libraries + longLibraries).flatMap(\.videos).map(\.id))

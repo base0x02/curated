@@ -38,6 +38,7 @@
 		AC9B33C7EF206647E9D620F6 /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92A264D63D6860CFA9E0767 /* Diagnostics.swift */; };
 		B0699295ACEB1A009452D48C /* SwipeableVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC9478F12D20537879ACCACD /* SwipeableVideo.swift */; };
 		B0751D205F19E8E25BC9C4A1 /* CuratedAppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = EEFE9C5382043C77F8A60693 /* CuratedAppIcon.icon */; };
+		C0815B8B94D8BCC627930E00 /* ExternalDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A5E61BC1949F355607FF3E8 /* ExternalDisplay.swift */; };
 		C11533A22E488A528908E344 /* Themes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76F3A78AF16E776EA525A940 /* Themes.swift */; };
 		C57E8DF37BF6A2B869AF0A6A /* WideLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E9CE6ACCF7F392D4A4CB005 /* WideLayout.swift */; };
 		C7C7F5D7AEE7733451A75639 /* PlayerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733F02E48EBD73A38865866B /* PlayerScreen.swift */; };
@@ -80,6 +81,7 @@
 		1409B4F9F21EE9D4768A4C8F /* CuratedUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CuratedUITests.swift; sourceTree = "<group>"; };
 		1FAFE34DA697D25E0631C740 /* LongForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongForm.swift; sourceTree = "<group>"; };
 		2640131587364CEB1AD971FC /* PythonBridge.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PythonBridge.c; sourceTree = "<group>"; };
+		2A5E61BC1949F355607FF3E8 /* ExternalDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalDisplay.swift; sourceTree = "<group>"; };
 		2C14E302F4B2D68A61CB4AC2 /* Queues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Queues.swift; sourceTree = "<group>"; };
 		38F7B25C0FE11D496E641AE9 /* LilitaOne-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LilitaOne-OFL.txt"; sourceTree = "<group>"; };
 		3F1F87751016CF2FDB7668BE /* Curated.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Curated.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -146,6 +148,7 @@
 				BA8645583B3F8FD2265522CF /* CuratedApp.swift */,
 				783FBDD6CEEE8B10C494DFC3 /* DeviceReaders.swift */,
 				A92A264D63D6860CFA9E0767 /* Diagnostics.swift */,
+				2A5E61BC1949F355607FF3E8 /* ExternalDisplay.swift */,
 				61167C767F9220EF2D5C26AC /* HomeView.swift */,
 				1FAFE34DA697D25E0631C740 /* LongForm.swift */,
 				FDBDE56D6EAAE6E4F4556015 /* Model.swift */,
@@ -383,6 +386,7 @@
 				1DE7CFDB79D6C72548A9AFE0 /* CuratedApp.swift in Sources */,
 				D60B7E58AA501A92C421E2AD /* DeviceReaders.swift in Sources */,
 				AC9B33C7EF206647E9D620F6 /* Diagnostics.swift in Sources */,
+				C0815B8B94D8BCC627930E00 /* ExternalDisplay.swift in Sources */,
 				7DD554E9E39BFE83C6FF610A /* HomeView.swift in Sources */,
 				DF4DC3BD861B96B932703A2B /* LongForm.swift in Sources */,
 				20E1186B5879A9936AA06B35 /* Model.swift in Sources */,
@@ -465,7 +469,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 78;
+				CURRENT_PROJECT_VERSION = 84;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -596,7 +600,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 78;
+				CURRENT_PROJECT_VERSION = 84;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;

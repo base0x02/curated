@@ -55,6 +55,12 @@ private struct CreatorDetails: View {
                     Toggle("Long Videos", isOn: Binding(get: { creator.longForm },
                                                         set: { model.setForms(shorts: creator.shorts, longForm: $0, for: id) }))
                         .disabled(creator.longForm && !creator.shorts)
+                    if creator.longForm {
+                        Toggle(isOn: Binding(get: { creator.longAsShort }, set: { model.setLongAsShort($0, for: id) })) {
+                            Text("Show Long Videos in Short")
+                            Text("They play in the short mixes and lists instead of the long ones, here and on your phones")
+                        }
+                    }
                 }
                 if creator.playlist {
                     LabeledContent("Videos") {

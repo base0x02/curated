@@ -97,6 +97,7 @@ struct CuratedApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(ExternalDisplay())
                 .environment(app)
                 .environment(playback)
                 .environment(router)
@@ -427,7 +428,7 @@ struct RootView: View {
     }
 
     private var windowScene: UIWindowScene? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        UIApplication.shared.mainWindowScene
     }
 
     private func setTurnedFullscreen(_ on: Bool) {

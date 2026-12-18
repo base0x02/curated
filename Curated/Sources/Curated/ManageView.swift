@@ -43,7 +43,7 @@ struct ManageView: View {
             let long = library.creator.downloadsLongForm ? model.library(for: library.id, form: .long) : nil
             return CreatorRow(library: library, added: order[library.id] ?? .max,
                               name: library.displayName,
-                              unwatched: (library.creator.downloadsShorts ? model.unplayedCount(library) : 0)
+                              unwatched: (library.creator.showsInShort ? model.unplayedCount(library) : 0)
                                   + (long.map(model.unplayedCount) ?? 0),
                               checked: model.runState.creators[library.id]?.date ?? .distantPast)
         }
@@ -446,7 +446,7 @@ struct CreatorDownloadButton: View {
 
     /// Short videos: "3 of 12" unwatched.
     var shortCounts: String? {
-        creator.downloadsShorts ? "\(model.unplayedCount(library)) of \(library.videos.count)" : nil
+        creator.showsInShort ? "\(model.unplayedCount(library)) of \(library.videos.count)" : nil
     }
 
     /// Long videos: "1 of 4 long" ("1 of 4" for a playlist).
@@ -458,7 +458,7 @@ struct CreatorDownloadButton: View {
     /// "3 of 12" unwatched, with a "… long" part when long videos are on.
     var counts: String {
         var counts: [String] = []
-        if creator.downloadsShorts { counts.append("\(model.unplayedCount(library)) of \(library.videos.count)") }
+        if creator.showsInShort { counts.append("\(model.unplayedCount(library)) of \(library.videos.count)") }
         if creator.downloadsLongForm, let long = model.library(for: id, form: .long) {
             counts.append(creator.playlist ? "\(model.unplayedCount(long)) of \(long.videos.count)"
                           : "\(model.unplayedCount(long)) of \(long.videos.count) long")

@@ -56,6 +56,8 @@ A video counts as watched as soon as it starts. Automix never repeats one.
 
 After that, the phone syncs whenever you tap sync, and it can sync on its own. Watched videos, Watch Later and playback positions stay in step on every device. Android phones can also sync over a USB cable.
 
+With AR glasses or another display connected to an iPhone or iPad on iOS 27, the video plays on the display and the phone becomes the controls. The glasses button switches back to mirroring the screen.
+
 ## Short videos and long videos
 
 Curated keeps two separate libraries, and you switch between them with the **Short | Long** switch in the row of icons at the bottom of the sidebar (on phones, the mark in the top bar):
@@ -65,6 +67,8 @@ Curated keeps two separate libraries, and you switch between them with the **Sho
 
 TikTok creators are always short. For a YouTube creator you choose **Shorts**, **long videos** or both on their row in Creators & Downloads. New long videos aren't downloaded automatically. Curated lists them so you can pick the ones you actually want, because long videos are big.
 
+If a channel's long videos are only a few minutes each, turn on **Show Long Videos in Short** in the creator's settings. They then play in the short mixes and lists instead.
+
 ## Vine
 
 Under **Settings → Downloads → Vine** you can turn on **Classic Vines**. Curated then keeps a small batch of unwatched classic Vines from [divine.video](https://divine.video)'s archive and mixes them into Automix at random. Every download tops the batch back up with more. The Vines also get their own card in the sidebar. You can choose how many to keep, or leave Vine out of Automix in the Playback settings.
@@ -72,7 +76,7 @@ Under **Settings → Downloads → Vine** you can turn on **Classic Vines**. Cur
 ## Requirements
 
 - **Mac:** macOS 14 or later, Xcode, and `yt-dlp` and `ffmpeg` from Homebrew.
-- **iPhone/iPad:** iOS 17 or later.
+- **iPhone/iPad:** iOS 26 or later.
 - **Android:** Android 10 or later.
 
 Not affiliated with TikTok, YouTube, Vine or divine.video. Curated is for personal use: download only what you're allowed to watch.
